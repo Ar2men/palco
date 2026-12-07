@@ -3,3 +3,5 @@ __pycache__/
 worker/node_modules/
 worker/dist/
 worker/.wrangler/
+logo/renders/
+.claude/

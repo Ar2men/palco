@@ -188,7 +188,7 @@ async function viewMatch(lg, id) {
 
   // Before kickoff ESPN sends the teams without a roster list; then we show a probable XI instead.
   const rosters = (d.rosters ?? []).filter(r => r.roster?.length);
-  const lineup = rosters.map(r => lineupBlock(r.team, r.formation, r.roster, 'Alineación confirmada')).join('');
+  const lineup = rosters.map(r => lineupBlock(r.team, r.formation, r.roster, '✓ Alineación oficial')).join('');
   const players = rosters.map(playersTable).join('');
 
   liveNow = state === 'in';
@@ -221,7 +221,7 @@ async function viewMatch(lg, id) {
     ${panel('jugadores', players ? players : '<p class="note">Las estadísticas de cada jugador aparecen cuando empieza el partido.</p>')}
     ${panel('alineaciones', lineup || '<div data-probable><p class="note">Buscando la alineación probable…</p></div>')}
   </article>`;
-  if (!lineup) probableLineups(d, [home, away]).then(html => { const el = main.querySelector('[data-probable]'); if (el) el.innerHTML = html; });
+  if (!lineup) probableLineups(d, [home, away], comp.date).then(html => { const el = main.querySelector('[data-probable]'); if (el) el.innerHTML = html; });
   if (venue) weatherFor(venue, comp.date).then(txt => { const el = main.querySelector('[data-weather]'); if (el && txt) el.textContent = txt; });
 }
 
@@ -281,7 +281,8 @@ function playersTable(r) {
 }
 
 // Probable XI = the starting eleven each team used in its last finished match.
-async function probableLineups(d, sides) {
+async function probableLineups(d, sides, kickoff) {
+  const due = fmtTime(new Date(new Date(kickoff).getTime() - 3600e3).toISOString());
   const blocks = await Promise.all(sides.map(async c => {
     const games = d.lastFiveGames?.find(t => t.team.id === c.team.id)?.events ?? [];
     const last = [...games].sort((a, b) => (b.gameDate ?? '').localeCompare(a.gameDate ?? ''))[0];
@@ -293,7 +294,8 @@ async function probableLineups(d, sides) {
         `Probable: titulares de su último partido (${last.atVs === '@' ? 'en' : 'vs'} ${last.opponent?.displayName ?? ''}, ${new Date(last.gameDate).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })})`) : '';
     } catch { return ''; }
   }));
-  return blocks.join('') || '<p class="note">Todavía no hay alineaciones. Se publican más o menos una hora antes del partido.</p>';
+  const when = `<p class="lineup-due">La alineación oficial se publica cerca de las <b>${due}</b> (una hora antes) y aparecerá aquí sola.</p>`;
+  return blocks.join('') ? when + blocks.join('') : when;
 }
 
 // Everything ESPN gives about one match, as plain text for the AI (it has no internet on the free tier).
@@ -781,6 +783,7 @@ async function route(quiet = false) {
   if (view !== viewDay) days.hidden = true;
   document.body.dataset.view = name || 'hoy';
   quietRender = quiet; liveNow = false;
+  main.classList.toggle('enter', !quiet); // animate on screen changes, not on live refreshes
   let ok = true;
   try {
     await view(...args.map(decodeURIComponent));
