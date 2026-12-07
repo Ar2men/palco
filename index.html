@@ -18,6 +18,17 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700&family=Saira:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="styles.css">
+<script>
+// Shows any error on screen (also a syntax error in app.js), so a problem on a phone can be read without dev tools.
+function palcoError(msg) {
+  var el = document.getElementById('err') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'err' }));
+  el.setAttribute('role', 'alert');
+  el.style.cssText = 'position:fixed;left:8px;right:8px;bottom:70px;z-index:9;padding:10px 12px;border-radius:10px;background:#d6402b;color:#fff;font:13px/1.4 system-ui;white-space:pre-wrap';
+  el.textContent = 'Palco tuvo un error. Mándale una captura de esto a quien hizo la app:\n' + String(msg).slice(0, 400);
+}
+addEventListener('error', function (e) { if (e.message) palcoError(e.message + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : '')); });
+addEventListener('unhandledrejection', function (e) { palcoError(e.reason && (e.reason.stack || e.reason)); });
+</script>
 <script type="module" src="app.js"></script>
 </head>
 <body>

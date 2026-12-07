@@ -821,7 +821,7 @@ function trackScore(e, lg) {
 }
 
 function showGoals() {
-  const g = newGoals.splice(0).at(-1);
+  const g = newGoals.splice(0).pop(); // not .at(-1): iOS before 15.4 lacks it
   if (!g) return;
   const toast = $('#toast');
   toast.innerHTML = `<a href="#/partido/${esc(g.lg)}/${esc(g.e.id)}"><b>¡Gol de ${esc(g.who)}!</b> ${esc(g.e.home.name)} ${esc(g.e.home.score)}–${esc(g.e.away.score)} ${esc(g.e.away.name)}</a>`;
