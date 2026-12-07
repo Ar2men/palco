@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><title>Palco</title>
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3aa86a"/><stop offset=".55" stop-color="#1f5a3a"/><stop offset="1" stop-color="#0a2a1a"/></linearGradient>
+<radialGradient id="l" cx=".18" cy=".08" r=".75"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>
+<rect width="256" height="256" fill="url(#g)"/>
+<path fill="#fff" fill-opacity=".05" d="M-40 40L40 -40H72L-40 72ZM-40 136L136 -40H168L-40 168ZM-40 232L232 -40H264L-40 264ZM56 296L296 56V88L88 296ZM152 296L296 152V184L184 296Z"/>
+<rect width="256" height="256" fill="url(#l)"/>
+<g transform="translate(25.6 25.6) scale(.8)">
+<path fill="#06180f" fill-opacity=".35" fill-rule="evenodd" transform="translate(5 8)" d="M58 40H150L202 92V124L150 176H110V216H58ZM106 80H140L162 102V114L140 136H106Z"/>
+<path fill="#fff" fill-rule="evenodd" d="M58 40H150L202 92V124L150 176H110V216H58ZM106 80H140L162 102V114L140 136H106Z"/>
+<circle cx="131" cy="108" r="17" fill="#f2c230"/></g></svg>

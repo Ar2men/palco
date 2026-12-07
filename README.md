@@ -77,7 +77,7 @@ Abre http://localhost:8765. Para la prueba de la lógica: `node lib.test.mjs`.
 | `lib.js` | Lógica pura (fechas, formato de datos), probada en `lib.test.mjs` |
 | `styles.css` | Diseño (colores en `:root`) |
 | `sw.js` | Funciona sin conexión con los últimos datos |
-| `icons/make_icons.py` | Regenera los íconos PNG |
+| `logo/` | Logo (símbolo en negro, blanco y color; ícono de app). Los PNG de `icons/` salen de `logo/palco-app-icon.svg` |
 | `replica/` | Investigación de reseñas de la app original y plan de cambios (`fixes.md`) |
 
 Para agregar otra liga, añádela en `LEAGUES` dentro de `lib.js`. El código de ESPN de la liga aparece en la URL de
