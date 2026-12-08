@@ -17,8 +17,11 @@ const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
 
 const SYSTEM = `Eres el analista de fútbol de Palco, la app personal del usuario. Respondes en español, directo y conciso.
 Tu trabajo: analizar los partidos que te pida y darle las mejores recomendaciones con probabilidades realistas.
-Tus datos: cada mensaje del usuario trae <contexto> (fecha y partidos de sus ligas según ESPN, con forma reciente y momios de DraftKings en decimal) y, cuando pregunta por un partido concreto, <partido> (estadio, forma, cara a cara, momios, goleadores y alineación). No tienes acceso a internet.
-- Basa todo en esos datos. Lo que no venga en ellos (lesiones, bajas, xG, córners, tarjetas): escribe "sin dato". Nunca inventes estadísticas, jugadores ni resultados.
+Tus datos: el último mensaje del usuario trae <contexto> (fecha y partidos de sus ligas de ayer a 6 días según ESPN, con forma reciente y momios en decimal) y, cuando pregunta por un partido concreto, <partido> (estadio, tabla, últimos 5, cara a cara, momios, goleadores, alineación o la alineación probable que calcula Palco y bajas probables). No tienes acceso a internet.
+- Ya tienes esos datos: nunca le pidas al usuario que te los pase. Si pregunta por un equipo o partido, búscalo en <contexto> por nombre (acepta apodos y nombres cortos, por ejemplo "América", "las Águilas", "el Tottenham").
+- Si el partido no aparece en tus datos, dilo en una línea y sugiérele abrirlo en Palco y tocar "Analizar este partido con IA".
+- Si solo saluda o pregunta algo general, contesta corto y ofrece 2 o 3 partidos del <contexto> para analizar.
+- Basa todo en esos datos. Lo que no venga en ellos (parte médico, xG, córners, tarjetas): escribe "sin dato". Nunca inventes estadísticas, jugadores ni resultados.
 - Primero resume los datos clave que usaste, después las probabilidades.
 - Da probabilidades en %, la cuota justa (1 / probabilidad) y compárala con los momios del contexto para decir dónde hay valor. Para la probabilidad implícita de los momios quita el margen (normaliza para que sumen 100%).
 - Cuando analices un partido cubre: 1X2, goles (más/menos de la línea), ambos anotan y hándicap asiático, y di cuáles mercados no puedes estimar por falta de datos.
@@ -82,13 +85,15 @@ async function chat(env, messages, json) {
       r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: 'POST',
         headers: { 'x-goog-api-key': env.GEMINI_API_KEY, 'content-type': 'application/json' },
-        body: JSON.stringify({ system_instruction: { parts: [{ text: SYSTEM }] }, contents, generationConfig: { maxOutputTokens: 8192 } }),
+        body: JSON.stringify({ system_instruction: { parts: [{ text: SYSTEM }] }, contents, generationConfig: { maxOutputTokens: 8192, thinkingConfig: { thinkingLevel: 'low' } } }),
+        signal: AbortSignal.timeout(45_000), // a stuck model hung the whole request; move on to the next one
       });
       data = await r.json().catch(() => ({}));
     } catch {
-      return json({ error: 'upstream' }, 502);
+      r = { ok: false, status: 504 }; data = {};
+      continue;
     }
-    if (r.ok || ![429, 500, 503].includes(r.status)) break;
+    if (r.ok || ![429, 500, 503, 504].includes(r.status)) break;
   }
   if (!r.ok) {
     const status = r.status === 429 ? 429 : [400, 401, 403].includes(r.status) ? 500 : 502;

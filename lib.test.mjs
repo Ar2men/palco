@@ -90,3 +90,20 @@ const mo = momentum([
 ], ['Tigres UANL', 'Tigres'], ['América', 'Club América']);
 assert.deepEqual(mo.map(b => [b.home, b.away]), [[0, 2], [1, 0], [0, 0], [0, 0], [0, 0], [3, 0]]);
 console.log('streaks ok');
+
+// probable XI: weighted starts fill the latest formation; red card = suspended; regular missing from squad = possible injury
+{
+  const { probableXI } = await import('./lib.js');
+  const pl = (id, pos, starter = true, red = false) => ({ athlete: { id, displayName: id }, position: { abbreviation: pos }, starter, stats: red ? [{ name: 'redCards', value: 1 }] : [] });
+  const latest = { formation: '1-1-1', roster: [pl('gk', 'G'), pl('d1', 'CD', true, true), pl('m1', 'CM'), pl('f1', 'F', false), pl('f2', 'F'), pl('d2', 'CD', false)] };
+  const older = { formation: '1-1-1', roster: [pl('gk', 'G'), pl('d2', 'CD'), pl('m1', 'CM'), pl('f1', 'F'), pl('x', 'CM')] };
+  const older2 = { roster: [pl('gk', 'G'), pl('d2', 'CD'), pl('f1', 'F'), pl('x', 'CM')] };
+  const m = probableXI([latest, older, older2, null]);
+  assert.equal(m.n, 3);
+  assert.deepEqual(m.starters.map(p => p.athlete.id).sort(), ['d2', 'f2', 'gk', 'm1']);
+  assert.equal(m.starters.find(p => p.athlete.id === 'gk').pct, 100);
+  assert.equal(m.starters.find(p => p.athlete.id === 'd2').position.abbreviation, 'CD');
+  assert.deepEqual(m.out.map(o => o.p.athlete.id).sort(), ['d1', 'x']);
+  assert.match(m.out.find(o => o.p.athlete.id === 'd1').reason, /Suspendido/);
+  assert.equal(probableXI([null]), null);
+}

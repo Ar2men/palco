@@ -1,5 +1,5 @@
 import { LEAGUES, DEFAULT_LEAGUES, ymd, addDays, datesAround, uniqueEvents, eventsForDay,
-  simplifyEvent, simplifyStandings, statusLabel, moveItem, md, pitchRows, decimalOdds, weatherText, pickPlace, eventExtras, leagueLogo, teamStreaks, h2hStreaks, momentum } from './lib.js';
+  simplifyEvent, simplifyStandings, statusLabel, moveItem, md, pitchRows, decimalOdds, weatherText, pickPlace, eventExtras, leagueLogo, teamStreaks, h2hStreaks, momentum, probableXI } from './lib.js';
 
 // shortcut: ESPN's public API is unofficial and undocumented; if it changes, only get()/the views below need fixing.
 const API = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
@@ -189,6 +189,8 @@ async function viewMatch(lg, id) {
   // Before kickoff ESPN sends the teams without a roster list; then we show a probable XI instead.
   const rosters = (d.rosters ?? []).filter(r => r.roster?.length);
   const lineup = rosters.map(r => lineupBlock(r.team, r.formation, r.roster, '✓ Alineación oficial')).join('');
+  const formChips = c => { const ev = lastFive(d, c); return ev.length ? `<span class="chips-f" aria-label="Últimos ${ev.length}: ${ev.map(e => RES[e.gameResult]?.[0] ?? '–').join(' ')}">${ev.map(e => `<i class="r-${RES[e.gameResult]?.[1] ?? 'd'}">${RES[e.gameResult]?.[0] ?? '–'}</i>`).join('')}</span>` : ''; };
+  const goals = goalsChrono(d, home, away, state);
   const players = rosters.map(playersTable).join('');
 
   liveNow = state === 'in';
@@ -206,26 +208,29 @@ async function viewMatch(lg, id) {
       <button class="back" type="button" data-back aria-label="Volver">‹</button>
       <p class="comp">${esc(LEAGUES.some(l => l.id === lg) ? leagueName(lg) : d.header?.league?.name ?? '')}</p>
       <div class="board">
-        <a class="side" href="#/equipo/${esc(lg)}/${esc(home.team.id)}">${img(logo(home), 'crest big')}<span>${isFav(home.team.id) ? '★ ' : ''}${name(home)}</span></a>
+        <a class="side" href="#/equipo/${esc(lg)}/${esc(home.team.id)}">${img(logo(home), 'crest big')}<span>${isFav(home.team.id) ? '★ ' : ''}${name(home)}</span>${formChips(home)}</a>
         <div class="bigscore${flash}">${state === 'pre' ? '<span class="vs">vs</span>' : `${esc(home.score)}<span>–</span>${esc(away.score)}`}</div>
-        <a class="side" href="#/equipo/${esc(lg)}/${esc(away.team.id)}">${img(logo(away), 'crest big')}<span>${isFav(away.team.id) ? '★ ' : ''}${name(away)}</span></a>
+        <a class="side" href="#/equipo/${esc(lg)}/${esc(away.team.id)}">${img(logo(away), 'crest big')}<span>${isFav(away.team.id) ? '★ ' : ''}${name(away)}</span>${formChips(away)}</a>
       </div>
       ${state === 'pre' ? `<button class="cal-btn" type="button" data-ics="${esc(id)}">＋ Agregar a mi calendario</button>` : ''}
       <p class="status ${state}">${state === 'in' ? '<i class="pulse"></i>' : ''}${esc(statusText)}</p>
     </header>
+    ${goals ? `<details class="goals-tl" data-goals="${esc(id)}" ${goalsOpen.has(id) ? 'open' : ''}><summary>⚽ Cronología de goles <small>(${goals.n})</small></summary><ol>${goals.html}</ol></details>` : ''}
     <div class="seg" role="tablist" data-match="${esc(id)}">${tabs.map(([k, label]) =>
       `<button role="tab" aria-selected="${k === tab}" data-tab="${k}">${label}</button>`).join('')}</div>
     ${panel('previa', previa(d, home, away, ask))}
     ${panel('resumen', events ? `${timelineBar(d, home)}<ol class="timeline">${events}</ol>` : `<p class="note">${state === 'pre' ? 'El partido no ha empezado.' : 'Sin eventos todavía.'}</p>`)}
     ${panel('stats', stats ? `${momentumChart(d, home, away)}<ul class="stats">${stats}</ul>` : '<p class="note">Las estadísticas aparecen cuando empieza el partido.</p>')}
     ${panel('jugadores', players ? players : '<p class="note">Las estadísticas de cada jugador aparecen cuando empieza el partido.</p>')}
-    ${panel('alineaciones', lineup || '<div data-probable><p class="note">Buscando la alineación probable…</p></div>')}
+    ${panel('alineaciones', `${lineup}<div data-probable>${lineup && state !== 'pre' ? '' : '<p class="note">Calculando alineación probable y bajas…</p>'}</div>`)}
   </article>`;
-  if (!lineup) probableLineups(d, [home, away], comp.date).then(html => { const el = main.querySelector('[data-probable]'); if (el) el.innerHTML = html; });
+  if (!lineup || state === 'pre') lineupModel(d, [home, away], comp.date, !!lineup, ask).then(html => { const el = main.querySelector('[data-probable]'); if (el) el.innerHTML = html; });
   if (venue) weatherFor(venue, comp.date).then(txt => { const el = main.querySelector('[data-weather]'); if (el && txt) el.textContent = txt; });
 }
 
 const matchTab = new Map(); // remembers the open tab per match across live refreshes
+const goalsOpen = new Set(); // same for the goal chronology
+document.addEventListener('toggle', e => { const id = e.target.dataset?.goals; if (id) e.target.open ? goalsOpen.add(id) : goalsOpen.delete(id); }, true);
 const extrasCache = new Map();
 const cached = (key, fn) => { if (!extrasCache.has(key)) extrasCache.set(key, fn().catch(err => { extrasCache.delete(key); throw err; })); return extrasCache.get(key); };
 // ESPN leaves out stats that don't apply (e.g. offsides for goalkeepers): default them to 0.
@@ -233,17 +238,17 @@ const PSTATS = ['totalGoals', 'goalAssists', 'totalShots', 'shotsOnTarget', 'fou
 const statOf = p => ({ ...Object.fromEntries(PSTATS.map(k => [k, 0])), ...Object.fromEntries((p.stats ?? []).map(s => [s.name, Number(s.value) || 0])) });
 const short = a => a?.shortName || a?.displayName || '?';
 
-function lineupBlock(team, formation, roster, label) {
+function lineupBlock(team, formation, roster, label, extra = '') {
   const starters = roster.filter(p => p.starter).map(p => ({ ...p, pos: p.position?.abbreviation }));
   const subs = roster.filter(p => !p.starter);
   const marks = p => { const s = statOf(p);
     return '⚽'.repeat(s.totalGoals || 0) + (s.yellowCards ? '<i class="mk y"></i>' : '') + (s.redCards ? '<i class="mk r"></i>' : '') + (p.subbedOut ? '<i class="mk out" aria-label="salió"></i>' : ''); };
   const rows = pitchRows(starters).map(r => `<div class="xi-row">${r.map(p =>
-    `<a class="pl" href="#/jugador/${esc(p.athlete?.id)}"><span class="shirt">${esc(p.jersey)}</span><span class="pname">${esc(short(p.athlete))}</span><span class="marks">${marks(p)}</span></a>`).join('')}</div>`).join('');
+    `<a class="pl" href="#/jugador/${esc(p.athlete?.id)}"><span class="shirt">${esc(p.jersey)}</span><span class="pname">${esc(short(p.athlete))}</span><span class="marks">${p.pct != null ? `<b class="pct">${p.pct}%</b>` : marks(p)}</span></a>`).join('')}</div>`).join('');
   return `<div class="lineup"><h3>${img(team.logo || team.logos?.[0]?.href)} ${esc(team.shortDisplayName || team.displayName)} ${formation ? `<small>${esc(formation)}</small>` : ''}</h3>
     <p class="xi-label">${esc(label)}</p><div class="xi">${rows}</div>
     ${subs.length ? `<h4>Suplentes</h4><ol>${subs.map(p => `<li><span class="num">${esc(p.jersey)}</span>${esc(p.athlete?.displayName)}
-      <span class="pos">${esc(p.position?.abbreviation)}</span>${p.subbedIn ? '<i class="in" aria-label="entró"></i>' : ''}</li>`).join('')}</ol>` : ''}</div>`;
+      <span class="pos">${esc(p.position?.abbreviation)}</span>${p.subbedIn ? '<i class="in" aria-label="entró"></i>' : ''}</li>`).join('')}</ol>` : ''}${extra}</div>`;
 }
 
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -280,22 +285,46 @@ function playersTable(r) {
   ${quiet.length ? `<p class="quiet">Sin acciones registradas: ${quiet.map(({ p }) => esc(short(p.athlete))).join(', ')}.</p>` : ''}`;
 }
 
-// Probable XI = the starting eleven each team used in its last finished match.
-async function probableLineups(d, sides, kickoff) {
+// Palco's own model (lib.probableXI) over each team's last 5 matches: probable XI with start chances, plus absences.
+const newestFirst = ev => [...ev].sort((a, b) => (b.gameDate ?? '').localeCompare(a.gameDate ?? ''));
+const lastFive = (d, c) => newestFirst(d.lastFiveGames?.find(t => t.team.id === c.team.id)?.events ?? []);
+async function lineupModel(d, sides, kickoff, official, ask) {
   const due = fmtTime(new Date(new Date(kickoff).getTime() - 3600e3).toISOString());
-  const blocks = await Promise.all(sides.map(async c => {
-    const games = d.lastFiveGames?.find(t => t.team.id === c.team.id)?.events ?? [];
-    const last = [...games].sort((a, b) => (b.gameDate ?? '').localeCompare(a.gameDate ?? ''))[0];
-    if (!last) return '';
-    try {
-      const s = await cached(`sum:${last.id}`, () => get(`${API}/all/summary?event=${encodeURIComponent(last.id)}`));
-      const r = s.rosters?.find(x => x.team.id === c.team.id && x.roster?.length);
-      return r ? lineupBlock(r.team, r.formation, r.roster.filter(p => p.starter).map(p => ({ ...p, subbedIn: false, subbedOut: false, stats: [] })),
-        `Probable: titulares de su último partido (${last.atVs === '@' ? 'en' : 'vs'} ${last.opponent?.displayName ?? ''}, ${new Date(last.gameDate).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })})`) : '';
-    } catch { return ''; }
+  const models = await Promise.all(sides.map(async c => {
+    const sums = await Promise.all(lastFive(d, c).map(g => cached(`sum:${g.id}`, () => get(`${API}/all/summary?event=${encodeURIComponent(g.id)}`)).catch(() => null)));
+    const rosters = sums.map(s => s?.rosters?.find(x => x.team.id === c.team.id));
+    return { c, team: rosters.find(Boolean)?.team ?? c.team, m: probableXI(rosters) };
   }));
-  const when = `<p class="lineup-due">La alineación oficial se publica cerca de las <b>${due}</b> (una hora antes) y aparecerá aquí sola.</p>`;
-  return blocks.join('') ? when + blocks.join('') : when;
+  const bajas = ({ m }) => !m ? '' : m.out.length
+    ? `<h4>Bajas probables</h4><ol class="bajas">${m.out.map(o => `<li><span class="num">${esc(o.p.jersey)}</span><span><b>${esc(o.p.athlete?.displayName)}</b><small>${esc(o.reason)}</small></span></li>`).join('')}</ol>`
+    : '<p class="note">Sin bajas detectadas en sus últimos partidos.</p>';
+  const text = models.filter(x => x.m).map(({ c, m }) => `Modelo Palco ${c.team.displayName}: ${official ? '' : `XI probable (${m.formation ?? '?'}) ${m.starters.map(p => `${p.athlete?.displayName} ${p.pct}%`).join(', ')}. `}` +
+    `Bajas probables: ${m.out.map(o => `${o.p.athlete?.displayName} (${o.reason})`).join('; ') || 'ninguna detectada'}`).join('\n');
+  if (text && briefs.has(ask)) briefs.set(ask, `${briefs.get(ask)}\n${text}`);
+  const source = '<p class="note">ESPN no publica el parte médico: las bajas salen de quién no fue convocado o fue expulsado en su último partido.</p>';
+  if (official) return `<h3 class="group">Bajas</h3>${models.map(x => `<div class="lineup"><h3>${img(x.team.logo || x.team.logos?.[0]?.href)} ${esc(x.team.shortDisplayName || x.team.displayName)}</h3>${bajas(x)}</div>`).join('')}${source}`;
+  const blocks = models.map(x => x.m ? lineupBlock(x.team, x.m.formation, x.m.starters,
+    `Calculada por Palco con sus últimos ${x.m.n} partidos (pesan más los recientes). El % es la probabilidad de ser titular.`, bajas(x)) : '').join('');
+  const when = d.header?.competitions?.[0]?.status?.type?.state === 'pre'
+    ? `<p class="lineup-due">La alineación oficial se publica cerca de las <b>${due}</b> (una hora antes) y aparecerá aquí sola.</p>` : '';
+  return when + (blocks ? blocks + source : '<p class="note">Sin datos suficientes para calcular la alineación.</p>');
+}
+
+// Goals in order with the running score. If the computed tally does not reach the final score, the running score is left out.
+function goalsChrono(d, home, away, state) {
+  const goals = (d.keyEvents ?? []).filter(k => k.scoringPlay);
+  if (!goals.length) return null;
+  let h = 0, a = 0;
+  const rows = goals.map(k => {
+    const isHome = k.team?.id === home.team.id;
+    isHome ? h++ : a++;
+    const [who, assist] = (k.participants ?? []).map(p => p.athlete?.displayName);
+    const team = (isHome ? home : away).team;
+    return { isHome, score: `${h}–${a}`, html: `<span class="min">${esc(k.clock?.displayValue)}</span>${img(team.logos?.[0]?.href || team.logo, 'crest sm')}
+      <span class="who"><b>${esc(who ?? 'Gol')}</b>${/own/.test(k.type?.type ?? '') ? ' <small>(autogol)</small>' : ''}${/penalty/.test(k.type?.type ?? '') ? ' <small>(penal)</small>' : ''}${assist ? `<small>asist. ${esc(assist)}</small>` : ''}</span>` };
+  });
+  const ok = state !== 'post' || (String(h) === String(home.score) && String(a) === String(away.score));
+  return { n: goals.length, html: rows.map(r => `<li class="${r.isHome ? 'home' : 'away'}">${r.html}${ok ? `<b class="run">${r.score}</b>` : ''}</li>`).join('') };
 }
 
 // Everything ESPN gives about one match, as plain text for the AI (it has no internet on the free tier).
@@ -310,8 +339,8 @@ function matchBrief(d, home, away) {
     const row = table.find(e => e.id === c.team.id);
     const st = row && Object.fromEntries(row.stats.map(s => [s.name, s.displayValue]));
     if (st) L.push(`Tabla ${nm(c)}: lugar ${st.rank}, ${st.points} pts en ${st.gamesPlayed} PJ (G-E-P ${st.wins}-${st.ties}-${st.losses}, DG ${st.pointDifferential})`);
-    const games = d.lastFiveGames?.find(t => t.team.id === c.team.id)?.events ?? [];
-    if (games.length) L.push(`Últimos partidos ${nm(c)}: ` + [...games].sort((a, b) => (b.gameDate ?? '').localeCompare(a.gameDate ?? ''))
+    const games = lastFive(d, c);
+    if (games.length) L.push(`Últimos partidos ${nm(c)}: ` + games
       .map(e => `${{ W: 'ganó', D: 'empató', L: 'perdió' }[e.gameResult] ?? '?'} ${e.score} ${e.atVs === '@' ? 'en' : 'vs'} ${e.opponent?.displayName} (${(e.gameDate ?? '').slice(0, 10)}, ${e.leagueAbbreviation ?? ''})`).join('; '));
   }
   const h2h = d.seasonseries?.find(s => s.type === 'head-to-head')?.events?.filter(e => e.statusType?.completed) ?? [];
@@ -374,14 +403,12 @@ function momentumChart(d, home, away) {
 function previa(d, home, away, ask) {
   briefs.set(ask, matchBrief(d, home, away));
   const form = c => {
-    const t = d.lastFiveGames?.find(x => x.team.id === c.team.id);
-    if (!t?.events?.length) return '';
-    const ev = [...t.events].sort((a, b) => (b.gameDate ?? '').localeCompare(a.gameDate ?? ''));
-    const res = { W: ['G', 'w'], D: ['E', 'd'], L: ['P', 'l'] };
-    return `<div class="form"><h4>${img(c.team.logos?.[0]?.href || c.team.logo)} ${esc(c.team.shortDisplayName || c.team.displayName)}
-      <span class="chips-f">${ev.map(e => `<i class="r-${res[e.gameResult]?.[1] ?? 'd'}">${res[e.gameResult]?.[0] ?? '–'}</i>`).join('')}</span></h4>
-      <ul>${ev.map(e => `<li><span>${esc(new Date(e.gameDate).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }))}</span>
-        <span>${e.atVs === '@' ? 'en' : 'vs'} ${esc(e.opponent?.displayName)}</span><b>${esc(e.score)}</b></li>`).join('')}</ul></div>`;
+    const ev = lastFive(d, c);
+    if (!ev.length) return '';
+    const mine = e => e.homeTeamScore == null ? e.score : e.homeTeamId === c.team.id ? `${e.homeTeamScore}-${e.awayTeamScore}` : `${e.awayTeamScore}-${e.homeTeamScore}`;
+    return `<div class="form"><h4>${img(c.team.logos?.[0]?.href || c.team.logo)} ${esc(c.team.shortDisplayName || c.team.displayName)}</h4>
+      <ul>${ev.map(e => `<li><i class="res r-${RES[e.gameResult]?.[1] ?? 'd'}">${RES[e.gameResult]?.[0] ?? '–'}</i><span>${esc(new Date(e.gameDate).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }))}</span>
+        <span>${e.atVs === '@' ? 'en' : 'vs'} ${esc(e.opponent?.displayName)}${e.leagueAbbreviation ? ` <small>${esc(e.leagueAbbreviation)}</small>` : ''}</span><b>${esc(mine(e))}</b></li>`).join('')}</ul></div>`;
   };
   const h2h = d.seasonseries?.find(s => s.type === 'head-to-head')?.events?.filter(e => e.statusType?.completed) ?? [];
   const tally = { home: 0, draw: 0, away: 0 };
@@ -411,9 +438,9 @@ function previa(d, home, away, ask) {
   const v = d.gameInfo?.venue;
   return `
     <button class="btn ai-btn" type="button" data-ai-ask="${esc(ask)}">Analizar este partido con IA</button>
+    <h3 class="group">Últimos 5 partidos</h3>${form(home) + form(away) || '<p class="note">Sin datos de sus últimos partidos.</p>'}
     ${v ? `<h3 class="group">Estadio</h3><p class="venue-info"><b>${esc(v.fullName)}</b><br>${esc([v.address?.city, v.address?.country].filter(Boolean).join(', '))}
       <br><span data-weather class="note">Clima: consultando…</span></p>` : ''}
-    <h3 class="group">Forma (últimos 5)</h3>${form(home) + form(away) || '<p class="note">Sin datos de forma.</p>'}
     <h3 class="group">Cara a cara</h3>${h2hRows ? `<p class="h2h-tally"><b>${tally.home}</b> ${esc(home.team.shortDisplayName || home.team.displayName)} · <b>${tally.draw}</b> empates · <b>${tally.away}</b> ${esc(away.team.shortDisplayName || away.team.displayName)}</p><ul class="h2h">${h2hRows}</ul>` : '<p class="note">Sin enfrentamientos recientes registrados.</p>'}
     ${rachas(d, home, away, h2h)}
     ${odds}
@@ -477,11 +504,11 @@ let chatBusy = false;
 
 async function matchContext() {
   const now = new Date();
-  const res = await Promise.allSettled(myLeagues.map(id => scoreboard(id, datesAround(now, 0, 2))));
+  const res = await Promise.allSettled(myLeagues.map(id => scoreboard(id, datesAround(now, 1, 6))));
   const lines = [];
   const dec = n => n ? n.toFixed(2) : '-';
   res.forEach((r, i) => r.status === 'fulfilled' && r.value
-    .filter(raw => new Date(raw.date) >= addDays(now, -1))
+    .filter(raw => new Date(raw.date) >= addDays(now, -2))
     .forEach(raw => {
       const e = simplifyEvent(raw), { form, odds } = eventExtras(raw);
       lines.push(`${leagueName(myLeagues[i])} | ${e.home.name} vs ${e.away.name} | ` +
@@ -491,7 +518,7 @@ async function matchContext() {
         (odds ? ` | momios L ${dec(odds.home)} E ${dec(odds.draw)} V ${dec(odds.away)}${odds.total ? `, línea goles ${odds.total}` : ''}` : ''));
     }));
   return `<contexto>\nAhora: ${now.toLocaleString('es-MX', { dateStyle: 'full', timeStyle: 'short' })}\n` +
-    `Partidos de sus ligas (hoy y 2 días):\n${lines.slice(0, 60).join('\n') || 'sin partidos'}\n</contexto>`;
+    `Partidos de sus ligas (de ayer a 6 días):\n${lines.slice(0, 120).join('\n') || 'sin partidos'}\n</contexto>`;
 }
 
 function renderChat(note = '') {
@@ -526,11 +553,14 @@ async function sendChat(text, extra = '') {
   renderChat();
   let note = '';
   try {
+    // Older questions drop their match list: only the newest needs it, and it kept growing the request.
+    const noCtx = c => typeof c === 'string' ? c.replace(/<contexto>[\s\S]*?<\/contexto>\n*/, '') : Array.isArray(c) ? c.map(b => b.type === 'text' ? { ...b, text: noCtx(b.text) } : b) : c;
+    chatApi = chatApi.map(m => m.role === 'user' ? { ...m, content: noCtx(m.content) } : m);
     const userText = `${await matchContext()}${extra ? `\n<partido>\n${extra}\n</partido>` : ''}\n\n${text}`;
     chatApi.push({ role: 'user', content: shot ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: shot.data } }, { type: 'text', text: userText }] : userText });
     let res;
     try {
-      const r = await fetch(AI_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: chatApi }) });
+      const r = await fetch(AI_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: chatApi.slice(-21) }), signal: AbortSignal.timeout?.(100e3) });
       res = await r.json().catch(() => ({}));
       if (!r.ok) throw Object.assign(new Error(res.message ?? res.error ?? 'error'), { status: r.status });
     } catch (err) {

@@ -308,12 +308,12 @@ main { padding: 0 var(--gutter) 24px; outline: none; }
 .venue-info { margin: 0; line-height: 1.5; }
 .form h4 { display: flex; align-items: center; gap: 8px; font: 600 1rem var(--display); margin: 12px 0 4px; }
 .chips-f { margin-left: auto; display: flex; gap: 3px; }
-.chips-f i { width: 20px; height: 20px; border-radius: 4px; display: grid; place-items: center; font: 700 0.75rem var(--display); font-style: normal; color: #fff; }
+.chips-f i, .res { flex: none; width: 20px; height: 20px; border-radius: 4px; display: grid; place-items: center; font: 700 0.75rem var(--display); font-style: normal; color: #fff; }
 .r-w { background: #2e8b57; } .r-d { background: #8a948e; } .r-l { background: var(--red); }
 .form ul, .h2h { list-style: none; margin: 0; padding: 0; }
 .form li, .h2h li { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 0.9rem; }
-.form li > span:first-child, .h2h li > span:first-child { width: 64px; flex: none; color: var(--muted); }
-.form li b { margin-left: auto; font-family: var(--display); }
+.form li > span:first-of-type, .h2h li > span:first-child { width: 64px; flex: none; color: var(--muted); }
+.form li b { margin-left: auto; font-family: var(--display); white-space: nowrap; }
 .h2h-tally { margin: 4px 0 6px; }
 .odds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .odds div { display: grid; justify-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
@@ -558,3 +558,22 @@ body::before {
 main.enter > * { animation: rise .35s ease-out both; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { main.enter > * { animation: none; } }
+
+/* ---------- match: bigger lineups, last 5 in the header, goal chronology, absences ---------- */
+.xi { gap: 26px; padding: 22px 8px; min-height: 440px; justify-content: space-around; }
+.xi .shirt { width: 44px; height: 44px; font-size: 1.1rem; }
+.xi .pname { font-size: 0.92rem; font-weight: 600; text-shadow: 0 1px 2px rgba(0,0,0,.45); }
+.xi .marks { font-size: 0.85rem; min-height: 16px; }
+.pct { font: 700 0.78rem var(--display); padding: 1px 6px; border-radius: 999px; background: rgba(0,0,0,.35); }
+.side .chips-f { margin: 0; gap: 2px; }
+.side .chips-f i { width: 16px; height: 16px; font-size: 0.62rem; }
+.form small, .bajas small { color: var(--muted); font-size: 0.78rem; }
+.bajas span:last-child { display: grid; }
+.goals-tl { margin: 10px 0 4px; border-radius: 12px; background: var(--glass, var(--surface)); border: 1px solid var(--glass-line, var(--line)); }
+.goals-tl summary { cursor: pointer; padding: 10px 14px; font: 600 0.98rem var(--display); list-style-position: inside; }
+.goals-tl ol { list-style: none; margin: 0; padding: 0 14px 8px; }
+.goals-tl li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.goals-tl .min { width: 40px; flex: none; font: 700 0.9rem var(--display); color: var(--muted); }
+.goals-tl .who { display: grid; min-width: 0; }
+.goals-tl .who small { color: var(--muted); font-size: 0.8rem; }
+.goals-tl .run { margin-left: auto; font: 700 1.05rem var(--display); font-variant-numeric: tabular-nums; }

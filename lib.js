@@ -182,3 +182,41 @@ export function momentum(commentary, homeNames, awayNames) {
   }
   return bins;
 }
+
+// Probable XI from a team's last matches (rosters newest first): start rate weighted toward recent games
+// fills the latest formation's slots by line. Sent off in the latest game = suspended; a regular starter
+// missing from the latest squad = possible injury (ESPN publishes no injury list for soccer).
+const LINE = a => { const r = ROW(a ?? ''); return r === 0 ? 'G' : r === 1 ? 'D' : r === 5 ? 'F' : 'M'; };
+const sentOff = p => (p.stats ?? []).some(s => s.name === 'redCards' && Number(s.value) > 0);
+export function probableXI(rosters) {
+  const games = rosters.filter(r => r?.roster?.length);
+  if (!games.length) return null;
+  const W = games.map((_, i) => games.length - i), total = W.reduce((s, w) => s + w, 0);
+  const players = new Map();
+  games.forEach((g, i) => g.roster.forEach(p => {
+    const id = p.athlete?.id;
+    if (!id) return;
+    if (!players.has(id)) players.set(id, { p, score: 0, starts: 0, pos: null });
+    const x = players.get(id);
+    if (p.starter) { x.score += W[i]; x.starts++; x.pos ??= p.position?.abbreviation; }
+  }));
+  const latest = games[0].roster, inLatest = new Set(latest.map(p => p.athlete?.id));
+  const out = [];
+  for (const [id, x] of players) {
+    if (latest.some(p => p.athlete?.id === id && sentOff(p))) out.push({ p: x.p, reason: 'Suspendido: expulsado en su último partido' });
+    else if (!inLatest.has(id) && x.starts >= 2) out.push({ p: x.p, reason: `No fue convocado en su último partido (titular en ${x.starts} de ${games.length}): posible lesión o baja` });
+  }
+  const startedLatest = x => latest.some(p => p.starter && p.athlete?.id === x.p.athlete.id) ? 1 : 0; // ties go to the latest XI
+  const outIds = new Set(out.map(o => o.p.athlete.id));
+  const slots = latest.filter(p => p.starter).map(p => ({ pos: p.position?.abbreviation, prev: p.athlete?.id, who: null }));
+  const pool = [...players.values()].filter(x => x.starts && !outIds.has(x.p.athlete.id)).sort((a, b) => b.score - a.score || startedLatest(b) - startedLatest(a));
+  for (const x of pool) {
+    const open = slots.filter(s => !s.who && LINE(s.pos) === LINE(x.pos));
+    const slot = open.find(s => s.prev === x.p.athlete.id) ?? open.find(s => s.pos === x.pos) ?? open[0];
+    if (slot) slot.who = x;
+  }
+  for (const s of slots) s.who ??= pool.find(x => !slots.some(o => o.who === x)); // no one fits that line: best one left
+  const starters = slots.filter(s => s.who).map(s => ({ ...s.who.p, starter: true, stats: [], subbedIn: false, subbedOut: false,
+    position: { ...s.who.p.position, abbreviation: s.pos }, pct: Math.round(100 * s.who.score / total) }));
+  return { formation: games[0].formation, starters, out, n: games.length };
+}
