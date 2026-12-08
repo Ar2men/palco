@@ -106,4 +106,8 @@ console.log('streaks ok');
   assert.deepEqual(m.out.map(o => o.p.athlete.id).sort(), ['d1', 'x']);
   assert.match(m.out.find(o => o.p.athlete.id === 'd1').reason, /Suspendido/);
   assert.equal(probableXI([null]), null);
+  // official squad published: regular starters missing from it are out; anyone in it is not
+  const t = probableXI([latest, older, older2], [pl('gk', 'G'), pl('d1', 'CD'), pl('m1', 'CM'), pl('f2', 'F')]);
+  assert.deepEqual(t.out.map(o => o.p.athlete.id).sort(), ['d2', 'f1', 'x']);
+  assert.match(t.out.find(o => o.p.athlete.id === 'd2').reason, /convocatoria de hoy/);
 }

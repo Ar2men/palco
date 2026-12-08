@@ -222,9 +222,9 @@ async function viewMatch(lg, id) {
     ${panel('resumen', events ? `${timelineBar(d, home)}<ol class="timeline">${events}</ol>` : `<p class="note">${state === 'pre' ? 'El partido no ha empezado.' : 'Sin eventos todavía.'}</p>`)}
     ${panel('stats', stats ? `${momentumChart(d, home, away)}<ul class="stats">${stats}</ul>` : '<p class="note">Las estadísticas aparecen cuando empieza el partido.</p>')}
     ${panel('jugadores', players ? players : '<p class="note">Las estadísticas de cada jugador aparecen cuando empieza el partido.</p>')}
-    ${panel('alineaciones', `${lineup}<div data-probable>${lineup && state !== 'pre' ? '' : '<p class="note">Calculando alineación probable y bajas…</p>'}</div>`)}
+    ${panel('alineaciones', `${lineup}<div data-probable><p class="note">Calculando ${lineup ? '' : 'alineación probable y '}bajas…</p></div>`)}
   </article>`;
-  if (!lineup || state === 'pre') lineupModel(d, [home, away], comp.date, !!lineup, ask).then(html => { const el = main.querySelector('[data-probable]'); if (el) el.innerHTML = html; });
+  lineupModel(d, [home, away], comp.date, !!lineup, ask).then(html => { const el = main.querySelector('[data-probable]'); if (el) el.innerHTML = html; });
   if (venue) weatherFor(venue, comp.date).then(txt => { const el = main.querySelector('[data-weather]'); if (el && txt) el.textContent = txt; });
 }
 
@@ -293,7 +293,8 @@ async function lineupModel(d, sides, kickoff, official, ask) {
   const models = await Promise.all(sides.map(async c => {
     const sums = await Promise.all(lastFive(d, c).map(g => cached(`sum:${g.id}`, () => get(`${API}/all/summary?event=${encodeURIComponent(g.id)}`)).catch(() => null)));
     const rosters = sums.map(s => s?.rosters?.find(x => x.team.id === c.team.id));
-    return { c, team: rosters.find(Boolean)?.team ?? c.team, m: probableXI(rosters) };
+    const today = official ? d.rosters?.find(x => x.team.id === c.team.id)?.roster : null;
+    return { c, team: rosters.find(Boolean)?.team ?? c.team, m: probableXI(rosters, today) };
   }));
   const bajas = ({ m }) => !m ? '' : m.out.length
     ? `<h4>Bajas probables</h4><ol class="bajas">${m.out.map(o => `<li><span class="num">${esc(o.p.jersey)}</span><span><b>${esc(o.p.athlete?.displayName)}</b><small>${esc(o.reason)}</small></span></li>`).join('')}</ol>`
@@ -301,8 +302,8 @@ async function lineupModel(d, sides, kickoff, official, ask) {
   const text = models.filter(x => x.m).map(({ c, m }) => `Modelo Palco ${c.team.displayName}: ${official ? '' : `XI probable (${m.formation ?? '?'}) ${m.starters.map(p => `${p.athlete?.displayName} ${p.pct}%`).join(', ')}. `}` +
     `Bajas probables: ${m.out.map(o => `${o.p.athlete?.displayName} (${o.reason})`).join('; ') || 'ninguna detectada'}`).join('\n');
   if (text && briefs.has(ask)) briefs.set(ask, `${briefs.get(ask)}\n${text}`);
-  const source = '<p class="note">ESPN no publica el parte médico: las bajas salen de quién no fue convocado o fue expulsado en su último partido.</p>';
-  if (official) return `<h3 class="group">Bajas</h3>${models.map(x => `<div class="lineup"><h3>${img(x.team.logo || x.team.logos?.[0]?.href)} ${esc(x.team.shortDisplayName || x.team.displayName)}</h3>${bajas(x)}</div>`).join('')}${source}`;
+  const source = `<p class="note">ESPN no publica el parte médico: las bajas son titulares habituales que no ${official ? 'están en la convocatoria de hoy' : 'fueron convocados en su último partido'} o que vienen de ser expulsados.</p>`;
+  if (official) return `<h3 class="group">Bajas (no juegan hoy)</h3>${models.map(x => `<div class="lineup"><h3>${img(x.team.logo || x.team.logos?.[0]?.href)} ${esc(x.team.shortDisplayName || x.team.displayName)}</h3>${bajas(x)}</div>`).join('')}${source}`;
   const blocks = models.map(x => x.m ? lineupBlock(x.team, x.m.formation, x.m.starters,
     `Calculada por Palco con sus últimos ${x.m.n} partidos (pesan más los recientes). El % es la probabilidad de ser titular.`, bajas(x)) : '').join('');
   const when = d.header?.competitions?.[0]?.status?.type?.state === 'pre'

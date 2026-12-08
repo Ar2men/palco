@@ -28,6 +28,8 @@ desde el navegador. No necesitas App Store, cuenta de desarrollador de Apple ($9
 
 Se abre a pantalla completa, con su propio ícono, como una app normal.
 
+**¿Quieres widget en el iPhone?** Hay una versión nativa (app + widget) que compila GitHub sin Mac: ver [ios/LEEME.md](ios/LEEME.md).
+
 ## 3. Actualizarla
 
 Edita los archivos, haz `git push` y espera ~1 minuto. Para ver la versión nueva, cierra la app y vuelve a abrirla.

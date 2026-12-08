@@ -1,0 +1,28 @@
+# Builds the iPhone app (Palco + widget) on a cloud Mac and leaves an unsigned Palco.ipa to download.
+# Sideloadly signs it with your Apple ID when you install it (see ios/LEEME.md).
+name: iOS
+on:
+  push:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - name: Build
+        working-directory: ios
+        run: |
+          xcodegen
+          xcodebuild -project Palco.xcodeproj -scheme Palco -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Palco.app Payload/
+          test -d Payload/Palco.app/PlugIns/PalcoWidget.appex # the widget must be inside the app
+          zip -qry Palco.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Palco-ipa
+          path: ios/Palco.ipa

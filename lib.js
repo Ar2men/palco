@@ -188,9 +188,11 @@ export function momentum(commentary, homeNames, awayNames) {
 // missing from the latest squad = possible injury (ESPN publishes no injury list for soccer).
 const LINE = a => { const r = ROW(a ?? ''); return r === 0 ? 'G' : r === 1 ? 'D' : r === 5 ? 'F' : 'M'; };
 const sentOff = p => (p.stats ?? []).some(s => s.name === 'redCards' && Number(s.value) > 0);
-export function probableXI(rosters) {
+// With `today` (the published squad for this match), absences are checked against it instead of the last squad.
+export function probableXI(rosters, today) {
   const games = rosters.filter(r => r?.roster?.length);
   if (!games.length) return null;
+  const squad = today?.length ? new Set(today.map(p => p.athlete?.id)) : null;
   const W = games.map((_, i) => games.length - i), total = W.reduce((s, w) => s + w, 0);
   const players = new Map();
   games.forEach((g, i) => g.roster.forEach(p => {
@@ -203,8 +205,10 @@ export function probableXI(rosters) {
   const latest = games[0].roster, inLatest = new Set(latest.map(p => p.athlete?.id));
   const out = [];
   for (const [id, x] of players) {
+    if (squad?.has(id)) continue;
     if (latest.some(p => p.athlete?.id === id && sentOff(p))) out.push({ p: x.p, reason: 'Suspendido: expulsado en su último partido' });
-    else if (!inLatest.has(id) && x.starts >= 2) out.push({ p: x.p, reason: `No fue convocado en su último partido (titular en ${x.starts} de ${games.length}): posible lesión o baja` });
+    else if (squad && x.starts >= 2) out.push({ p: x.p, reason: `No está en la convocatoria de hoy (titular en ${x.starts} de sus últimos ${games.length}): lesión o baja` });
+    else if (!squad && !inLatest.has(id) && x.starts >= 2) out.push({ p: x.p, reason: `No fue convocado en su último partido (titular en ${x.starts} de ${games.length}): posible lesión o baja` });
   }
   const startedLatest = x => latest.some(p => p.starter && p.athlete?.id === x.p.athlete.id) ? 1 : 0; // ties go to the latest XI
   const outIds = new Set(out.map(o => o.p.athlete.id));
