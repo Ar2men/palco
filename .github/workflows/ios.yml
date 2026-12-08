@@ -7,6 +7,8 @@ on:
   workflow_dispatch:
 jobs:
   build:
+    permissions:
+      contents: write # to publish the release
     runs-on: macos-15-intel # the arm64 pool left the job unassigned for 15 min ("capacity constraints")
     steps:
       - uses: actions/checkout@v4
@@ -22,7 +24,11 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/Palco.app Payload/
           test -d Payload/Palco.app/PlugIns/PalcoWidget.appex # the widget must be inside the app
           zip -qry Palco.ipa Payload
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Palco-ipa
-          path: ios/Palco.ipa
+      # Artifacts only download when signed in; a release gives a plain link:
+      # https://github.com/Ar2men/palco/releases/download/ios/Palco.ipa
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view ios >/dev/null 2>&1 || gh release create ios --title "Palco para iPhone" --notes "Instálalo con Sideloadly: ver ios/LEEME.md"
+          gh release upload ios ios/Palco.ipa --clobber

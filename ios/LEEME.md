@@ -5,11 +5,10 @@ con los partidos en vivo y los próximos de Liga MX, Premier, LaLiga y Champions
 
 ## 1. Bajar el .ipa (lo compila GitHub)
 
-1. En github.com/Ar2men/palco ve a **Actions → iOS**.
-2. Abre la última ejecución en verde y, abajo en **Artifacts**, descarga **Palco-ipa**.
-3. Descomprime el .zip: adentro está `Palco.ipa`.
+Descárgalo en la compu (no hace falta cuenta de GitHub):
+**https://github.com/Ar2men/palco/releases/download/ios/Palco.ipa**
 
-Si no hay ninguna, dale **Run workflow** (se compila sola cada vez que cambia algo en `ios/`).
+Se vuelve a compilar y se reemplaza solo cada vez que cambia algo en `ios/`.
 
 ## 2. Instalarla con Sideloadly (Windows)
 
