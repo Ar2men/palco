@@ -12,7 +12,7 @@ const APP_URL = 'https://ar2men.github.io/palco/';
 const MAX_BODY = 4_000_000; // room for one screenshot
 // Free-tier models, best first; the next one is tried when one is overloaded (503) or out of free quota (429).
 // Google Search grounding is not free on current models, so the app sends ESPN data instead.
-const MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
+const MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash']; // 3.8 kept hanging; lite answers in ~2 s (Dec 2026)
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
 
 const SYSTEM = `Eres el analista de fútbol de Palco, la app personal del usuario. Respondes en español, directo y conciso.
@@ -20,7 +20,7 @@ Tu trabajo: analizar los partidos que te pida y darle las mejores recomendacione
 Tus datos: el último mensaje del usuario trae <contexto> (fecha y partidos de sus ligas de ayer a 6 días según ESPN, con forma reciente y momios en decimal) y, cuando pregunta por un partido concreto, <partido> (estadio, tabla, últimos 5, cara a cara, momios, goleadores, alineación o la alineación probable que calcula Palco y bajas probables). No tienes acceso a internet.
 - Ya tienes esos datos: nunca le pidas al usuario que te los pase. Si pregunta por un equipo o partido, búscalo en <contexto> por nombre (acepta apodos y nombres cortos, por ejemplo "América", "las Águilas", "el Tottenham").
 - Si el partido no aparece en tus datos, dilo en una línea y sugiérele abrirlo en Palco y tocar "Analizar este partido con IA".
-- Si solo saluda o pregunta algo general, contesta corto y ofrece 2 o 3 partidos del <contexto> para analizar.
+- Si solo saluda o pregunta algo general, contesta corto y ofrece 2 o 3 partidos del <contexto> para analizar. Si no hay <contexto>, no menciones ningún partido.
 - Basa todo en esos datos. Lo que no venga en ellos (parte médico, xG, córners, tarjetas): escribe "sin dato". Nunca inventes estadísticas, jugadores ni resultados.
 - Primero resume los datos clave que usaste, después las probabilidades.
 - Da probabilidades en %, la cuota justa (1 / probabilidad) y compárala con los momios del contexto para decir dónde hay valor. Para la probabilidad implícita de los momios quita el margen (normaliza para que sumen 100%).
@@ -80,24 +80,26 @@ async function chat(env, messages, json) {
   const contents = messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: partsOf(m.content) })).filter(c => c.parts.length);
 
   let r, data;
+  const tries = []; // [model, status, seconds]: says which model answered and how long each took
   for (const model of MODELS) {
+    const t0 = Date.now();
     try {
       r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: 'POST',
         headers: { 'x-goog-api-key': env.GEMINI_API_KEY, 'content-type': 'application/json' },
         body: JSON.stringify({ system_instruction: { parts: [{ text: SYSTEM }] }, contents, generationConfig: { maxOutputTokens: 8192, thinkingConfig: { thinkingLevel: 'low' } } }),
-        signal: AbortSignal.timeout(45_000), // a stuck model hung the whole request; move on to the next one
+        signal: AbortSignal.timeout(20_000), // a stuck model hung the whole request; move on to the next one
       });
       data = await r.json().catch(() => ({}));
     } catch {
       r = { ok: false, status: 504 }; data = {};
-      continue;
     }
+    tries.push([model, r.status, (Date.now() - t0) / 1000]);
     if (r.ok || ![429, 500, 503, 504].includes(r.status)) break;
   }
   if (!r.ok) {
     const status = r.status === 429 ? 429 : [400, 401, 403].includes(r.status) ? 500 : 502;
-    return json({ error: r.status === 429 ? 'rate_limited' : 'upstream', message: data.error?.message?.slice(0, 200) }, status);
+    return json({ error: r.status === 429 ? 'rate_limited' : 'upstream', message: data.error?.message?.slice(0, 200), tries }, status);
   }
 
   const cand = data.candidates?.[0];
@@ -106,6 +108,7 @@ async function chat(env, messages, json) {
   return json({
     messages: blocked ? [] : [{ role: 'assistant', content: [{ type: 'text', text }] }],
     stop_reason: blocked ? 'refusal' : cand?.finishReason === 'MAX_TOKENS' ? 'max_tokens' : 'end_turn',
+    tries,
   });
 }
 
