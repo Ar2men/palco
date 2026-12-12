@@ -408,8 +408,8 @@ function previa(d, home, away, ask) {
     if (!ev.length) return '';
     const mine = e => e.homeTeamScore == null ? e.score : e.homeTeamId === c.team.id ? `${e.homeTeamScore}-${e.awayTeamScore}` : `${e.awayTeamScore}-${e.homeTeamScore}`;
     return `<div class="form"><h4>${img(c.team.logos?.[0]?.href || c.team.logo)} ${esc(c.team.shortDisplayName || c.team.displayName)}</h4>
-      <ul>${ev.map(e => `<li><i class="res r-${RES[e.gameResult]?.[1] ?? 'd'}">${RES[e.gameResult]?.[0] ?? '–'}</i><span>${esc(new Date(e.gameDate).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }))}</span>
-        <span>${e.atVs === '@' ? 'en' : 'vs'} ${esc(e.opponent?.displayName)}${e.leagueAbbreviation ? ` <small>${esc(e.leagueAbbreviation)}</small>` : ''}</span><b>${esc(mine(e))}</b></li>`).join('')}</ul></div>`;
+      <ul>${ev.map(e => `<li><a href="#/partido/all/${esc(e.id)}"><i class="res r-${RES[e.gameResult]?.[1] ?? 'd'}">${RES[e.gameResult]?.[0] ?? '–'}</i><span>${esc(new Date(e.gameDate).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }))}</span>
+        <span>${e.atVs === '@' ? 'en' : 'vs'} ${esc(e.opponent?.displayName)}${e.leagueAbbreviation ? ` <small>${esc(e.leagueAbbreviation)}</small>` : ''}</span><b>${esc(mine(e))}</b></a></li>`).join('')}</ul></div>`;
   };
   const h2h = d.seasonseries?.find(s => s.type === 'head-to-head')?.events?.filter(e => e.statusType?.completed) ?? [];
   const tally = { home: 0, draw: 0, away: 0 };
@@ -418,8 +418,8 @@ function previa(d, home, away, ask) {
     const diff = Number(h.score) - Number(a.score);
     const winner = diff === 0 ? null : diff > 0 ? h.team.id : a.team.id;
     tally[winner === home.team.id ? 'home' : winner === away.team.id ? 'away' : 'draw']++;
-    return `<li><span>${esc(new Date(e.date).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: '2-digit' }))}</span>
-      <span>${esc(h.team.shortDisplayName || h.team.displayName)} <b>${esc(h.score)}–${esc(a.score)}</b> ${esc(a.team.shortDisplayName || a.team.displayName)}</span></li>`;
+    return `<li><a href="#/partido/all/${esc(e.id)}"><span>${esc(new Date(e.date).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: '2-digit' }))}</span>
+      <span>${esc(h.team.shortDisplayName || h.team.displayName)} <b>${esc(h.score)}–${esc(a.score)}</b> ${esc(a.team.shortDisplayName || a.team.displayName)}</span></a></li>`;
   }).join('');
   const pc = d.pickcenter?.[0];
   let odds = '';

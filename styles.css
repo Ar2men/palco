@@ -312,7 +312,9 @@ main { padding: 0 var(--gutter) 24px; outline: none; }
 .r-w { background: #2e8b57; } .r-d { background: #8a948e; } .r-l { background: var(--red); }
 .form ul, .h2h { list-style: none; margin: 0; padding: 0; }
 .form li, .h2h li { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 0.9rem; }
-.form li > span:first-of-type, .h2h li > span:first-child { width: 64px; flex: none; color: var(--muted); }
+.form li > a, .h2h li > a { display: flex; gap: 10px; flex: 1; min-width: 0; color: inherit; text-decoration: none; }
+.form li > a::after, .h2h li > a::after { content: '›'; color: var(--muted); } /* tap to open the match */
+.form li span:first-of-type, .h2h li span:first-child { width: 64px; flex: none; color: var(--muted); }
 .form li b { margin-left: auto; font-family: var(--display); white-space: nowrap; }
 .h2h-tally { margin: 4px 0 6px; }
 .odds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -462,7 +464,7 @@ a.side { color: #fff; text-decoration: none; }
 :root[data-theme="dark"] .tabs a[aria-current] { color: var(--yellow); }
 
 /* ---------- analista IA ---------- */
-.chat { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding-top: 8px; padding-bottom: 76px; }
+.chat { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding-top: 8px; margin-bottom: -24px; /* composer sits flush on the tabs */ }
 .new-chat { justify-self: end; }
 .link { background: none; border: 0; color: var(--muted); text-decoration: underline; cursor: pointer; padding: 6px 0; font-size: 0.9rem; }
 .chip {
@@ -485,9 +487,10 @@ a.side { color: #fff; text-decoration: none; }
 .thinking .loading { padding: 0; }
 .thinking p { margin: 0; }
 .chat-note { text-align: center; }
+/* sticky, not fixed: the screen-entrance animation leaves a transform on .chat, which pins a fixed composer to the chat instead of the screen */
 .composer {
-  position: fixed; left: 0; right: 0; bottom: calc(59px + env(safe-area-inset-bottom)); z-index: 3;
-  max-width: 640px; margin-inline: auto; display: flex; gap: 8px; padding: 8px var(--gutter);
+  position: sticky; bottom: calc(66px + env(safe-area-inset-bottom)); z-index: 3;
+  margin-inline: calc(var(--gutter) * -1); display: flex; gap: 8px; padding: 8px var(--gutter);
   background: var(--chalk); border-top: 1px solid var(--line);
 }
 .composer textarea {
