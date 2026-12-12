@@ -244,7 +244,7 @@ function lineupBlock(team, formation, roster, label, extra = '') {
   const marks = p => { const s = statOf(p);
     return '⚽'.repeat(s.totalGoals || 0) + (s.yellowCards ? '<i class="mk y"></i>' : '') + (s.redCards ? '<i class="mk r"></i>' : '') + (p.subbedOut ? '<i class="mk out" aria-label="salió"></i>' : ''); };
   const rows = pitchRows(starters).map(r => `<div class="xi-row">${r.map(p =>
-    `<a class="pl" href="#/jugador/${esc(p.athlete?.id)}"><span class="shirt">${esc(p.jersey)}</span><span class="pname">${esc(short(p.athlete))}</span><span class="marks">${p.pct != null ? `<b class="pct">${p.pct}%</b>` : marks(p)}</span></a>`).join('')}</div>`).join('');
+    `<a class="pl" href="#/jugador/${esc(p.athlete?.id)}"><span class="shirt">${esc(p.jersey)}</span><span class="pname">${esc(short(p.athlete))}</span><span class="marks">${p.tally ? `<b class="pct">${p.tally}</b>` : p.pct != null ? `<b class="pct">${p.pct}%</b>` : marks(p)}</span></a>`).join('')}</div>`).join('');
   return `<div class="lineup"><h3>${img(team.logo || team.logos?.[0]?.href)} ${esc(team.shortDisplayName || team.displayName)} ${formation ? `<small>${esc(formation)}</small>` : ''}</h3>
     <p class="xi-label">${esc(label)}</p><div class="xi">${rows}</div>
     ${subs.length ? `<h4>Suplentes</h4><ol>${subs.map(p => `<li><span class="num">${esc(p.jersey)}</span>${esc(p.athlete?.displayName)}
@@ -605,42 +605,151 @@ const ATH = 'https://site.web.api.espn.com/apis/common/v3/sports/soccer/athletes
 const scoreText = s => s == null ? '' : typeof s === 'object' ? (s.displayValue ?? '') : String(s);
 const RES = { W: ['G', 'w'], D: ['E', 'd'], L: ['P', 'l'] };
 
+const CORE = 'https://sports.core.api.espn.com/v2/sports/soccer/leagues';
+// shortcut: friendlies are spotted by their name; switch to a type field if ESPN ever sends one
+const isFriendly = e => /friendl|amistos|trofeo|gamper/i.test(e.league?.name ?? '');
+const rstat = (a, name) => (a.statistics?.splits?.categories ?? []).flatMap(c => c.stats ?? []).find(s => s.name === name)?.value ?? 0;
+const pctOf = (n, d) => d ? Math.round(100 * n / d) : 0;
+const teamXi = new Map(); // how many past matches "titulares habituales" counts, per team
+const opLogo = x => x.op?.logo || x.op?.logos?.[0]?.href;
+const opName = x => x.op?.shortDisplayName || x.op?.displayName || '';
+
 async function viewTeam(lg, id) {
   if (!quietRender) main.innerHTML = loading();
-  // ESPN's /teams/{id} has no CORS header; the schedule responses carry the same team info.
-  const [past, next] = await Promise.all([
-    get(`${API}/${lg}/teams/${encodeURIComponent(id)}/schedule`),
-    get(`${API}/${lg}/teams/${encodeURIComponent(id)}/schedule?fixture=true`).catch(() => ({ events: [] })),
+  const tid = encodeURIComponent(id);
+  // ESPN's /teams/{id} has no CORS header; schedule and roster carry the team info.
+  // "all" spans every competition but only the newest season (empty between Liga MX tournaments), so the league's own list is merged in.
+  const [past, pastLg, next, squad, club] = await Promise.all([
+    get(`${API}/all/teams/${tid}/schedule`).catch(() => ({ events: [] })),
+    get(`${API}/${lg}/teams/${tid}/schedule`),
+    get(`${API}/all/teams/${tid}/schedule?fixture=true`).catch(() => ({ events: [] })),
+    get(`${API}/${lg}/teams/${tid}/roster`).catch(() => ({})),
+    get(`${CORE}/${lg}/teams/${tid}`).catch(() => ({})),
   ]);
-  const t = { ...past.team, logos: [{ href: past.team?.logo }], record: { items: [{ summary: past.team?.recordSummary }] } };
+  const t = { ...pastLg.team, ...squad.team };
+  const logo = t.logo || t.logos?.[0]?.href, me = esc(t.shortDisplayName || t.displayName);
   const row = e => {
-    const c = e.competitions?.[0] ?? {}, me = c.competitors?.find(x => x.team?.id === id), op = c.competitors?.find(x => x.team?.id !== id);
-    const state = c.status?.type?.state ?? 'pre', gf = Number(scoreText(me?.score)), ga = Number(scoreText(op?.score));
-    const r = state !== 'post' ? null : gf > ga ? 'W' : gf < ga ? 'L' : 'D';
-    return { id: e.id, date: e.date, state, r, home: me?.homeAway === 'home', op: op?.team, gf, ga };
+    const c = e.competitions?.[0] ?? {}, mine = c.competitors?.find(x => x.team?.id === id), op = c.competitors?.find(x => x.team?.id !== id);
+    const state = c.status?.type?.state ?? 'pre', gf = Number(scoreText(mine?.score)), ga = Number(scoreText(op?.score));
+    const r = state !== 'post' || !Number.isFinite(gf) || !Number.isFinite(ga) ? null : gf > ga ? 'W' : gf < ga ? 'L' : 'D';
+    return { id: e.id, date: e.date, state, r, home: mine?.homeAway === 'home', op: op?.team, gf, ga, comp: e.league?.name ?? '', slug: e.league?.slug, time: e.timeValid === false ? 'hora por confirmar' : fmtTime(e.date) };
   };
-  const results = (past.events ?? []).map(row).filter(x => x.state === 'post').sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8);
-  const coming = (next.events ?? []).map(row).filter(x => x.state !== 'post').sort((a, b) => a.date.localeCompare(b.date)).slice(0, 6);
+  // both lists can carry the same match: keep one per id
+  const games = [...new Map([...(pastLg.events ?? []), ...(past.events ?? []), ...(next.events ?? [])].filter(e => !isFriendly(e)).map(e => [e.id, row(e)])).values()];
+  const results = games.filter(x => x.r).sort((a, b) => b.date.localeCompare(a.date));
+  const coming = games.filter(x => x.state !== 'post').sort((a, b) => a.date.localeCompare(b.date));
   liveNow = coming.some(x => x.state === 'in');
+  const players = squad.athletes ?? [];
+
   const line = x => `<a class="trow" href="#/partido/all/${esc(x.id)}">
-    <span class="tdate">${esc(new Date(x.date).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }))}${x.state === 'pre' ? `<br>${fmtTime(x.date)}` : ''}</span>
-    <span class="topp">${img(x.op?.logo || x.op?.logos?.[0]?.href)}<span>${x.home ? 'vs' : 'en'} ${esc(x.op?.shortDisplayName || x.op?.displayName)}</span></span>
+    <span class="tdate">${esc(new Date(x.date).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }))}${x.state === 'pre' ? `<br>${x.time}` : ''}</span>
+    <span class="topp">${img(opLogo(x))}<span>${x.home ? 'vs' : 'en'} ${esc(opName(x))}<small>${esc(x.comp)}</small></span></span>
     ${x.r ? `<b class="tscore">${x.gf}-${x.ga}</b><i class="r-${RES[x.r][1]}">${RES[x.r][0]}</i>` : x.state === 'in' ? '<b class="tscore live">En vivo</b>' : ''}</a>`;
+
+  const nx = coming[0];
+  const nextCard = nx ? `<h3 class="group">${nx.state === 'in' ? 'Jugando ahora' : 'Próximo partido'}</h3><a class="next-card" href="#/partido/all/${esc(nx.id)}">
+    <small>${esc(nx.comp)}</small>
+    <span class="nc-teams"><span>${img(nx.home ? logo : opLogo(nx), 'crest big')}${nx.home ? me : esc(opName(nx))}</span>
+      <b>${nx.state === 'in' ? '<span class="live">En vivo</span>' : `${esc(fmtDay(new Date(nx.date)))}<br>${nx.time}`}</b>
+      <span>${img(nx.home ? opLogo(nx) : logo, 'crest big')}${nx.home ? esc(opName(nx)) : me}</span></span></a>` : '';
+
+  const form = results.slice(0, 5).reverse().map(x => `<a class="f5" href="#/partido/all/${esc(x.id)}" aria-label="${x.home ? 'vs' : 'en'} ${esc(opName(x))} ${x.gf}-${x.ga}">
+    <b class="r-${RES[x.r][1]}">${x.gf}-${x.ga}</b>${img(opLogo(x))}<small>${x.home ? 'Local' : 'Visita'}</small></a>`).join('');
+
+  const s = teamStreaks(results.map(x => ({ homeTeamId: x.home ? id : x.op?.id, homeTeamScore: x.home ? x.gf : x.ga, awayTeamScore: x.home ? x.ga : x.gf })), id);
+  const split = h => { const g = results.filter(x => x.home === h), n = r => g.filter(x => x.r === r).length; return `${n('W')}-${n('D')}-${n('L')}`; };
+  const numbers = s ? `<h3 class="group">La temporada en números</h3><div class="kpis">${[
+    [`${s.won}-${s.drew}-${s.lost}`, `G-E-P en ${s.n} partidos`], [s.gfAvg.toFixed(1), 'goles a favor por partido'], [s.gaAvg.toFixed(1), 'goles en contra por partido'],
+    [`${pctOf(s.cleanSheet, s.n)}%`, 'porterías a cero'], [`${pctOf(s.btts, s.n)}%`, 'ambos anotan'], [`${pctOf(s.over25, s.n)}%`, 'más de 2.5 goles'],
+  ].map(([v, l]) => `<div><b>${v}</b><small>${l}</small></div>`).join('')}</div>
+    <p class="note">De local ${split(true)}, de visita ${split(false)} (G-E-P). Todas sus competiciones, sin amistosos.</p>` : '';
+
+  const top = (stat, label) => {
+    const l = players.map(a => ({ a, v: rstat(a, stat) })).filter(x => x.v > 0).sort((x, y) => y.v - x.v).slice(0, 3);
+    return l.length ? `<div class="form"><h4>${label}</h4><ul>${l.map(({ a, v }) => `<li><a href="#/jugador/${esc(a.id)}"><span>${esc(a.jersey ?? '')}</span><span>${esc(a.displayName)}</span><b>${v}</b></a></li>`).join('')}</ul></div>` : '';
+  };
+  const leaders = top('totalGoals', 'Goleadores') + top('goalAssists', 'Asistencias');
+
+  const hurt = players.filter(a => a.injuries?.length);
+  const injuries = hurt.length ? `<h3 class="group">Lesionados</h3><ol class="bajas">${hurt.map(a => `<li><span class="num">${esc(a.jersey ?? '')}</span><span><b>${esc(a.displayName)}</b><small>${esc(a.injuries[0]?.status || a.injuries[0]?.details?.type || 'Baja')}</small></span></li>`).join('')}</ol>` : '';
+
+  const comps = [...new Map(games.filter(x => x.slug).map(x => [x.slug, x])).values()];
+  const tours = comps.map(x => LEAGUES.some(l => l.id === x.slug)
+    ? `<a class="tour" href="#/tablas/${esc(x.slug)}">${img(leagueLogo(x.slug))}<span>${esc(leagueName(x.slug))}</span><i>›</i></a>`
+    : `<span class="tour">${img(leagueLogo(x.slug))}<span>${esc(x.comp)}</span></span>`).join('');
+
+  const v = club.venue, ages = players.map(a => a.age).filter(Boolean);
+  const place = (t.standingSummary ?? '').match(/^(\d+)/)?.[1];
+  const facts = [
+    ['Liga', `${leagueName(lg)}${place ? `, ${place}.º lugar` : ''}`],
+    ['Récord en la liga', t.recordSummary && `${t.recordSummary} (G-E-P)`],
+    ['Estadio', v?.fullName],
+    ['Ciudad', [v?.address?.city || club.location, v?.address?.country].filter(Boolean).join(', ')],
+    ['Plantilla', players.length && `${players.length} jugadores${ages.length ? `, edad media ${(ages.reduce((a, b) => a + b, 0) / ages.length).toFixed(1)} años` : ''}`],
+  ].filter(([, x]) => x).map(([k, x]) => `<div><dt>${k}</dt><dd>${esc(x)}</dd></div>`).join('');
+
+  const GROUPS = [['Portero', 'Porteros'], ['Defensa', 'Defensas'], ['Mediocampista', 'Mediocampistas'], ['Delantero', 'Delanteros']];
+  const plantilla = GROUPS.map(([k, label]) => {
+    const l = players.filter(a => posName(a.position?.abbreviation) === k).sort((a, b) => (+a.jersey || 99) - (+b.jersey || 99));
+    return l.length ? `<h3 class="group">${label}</h3>${l.map(a => `<a class="trow sq" href="#/jugador/${esc(a.id)}"><span class="shirt">${esc(a.jersey ?? '')}</span>
+      <span class="topp">${a.flag?.href ? img(a.flag.href, 'crest sm') : ''}<span>${esc(a.displayName)}${a.injuries?.length ? ' <i class="hurt" aria-label="lesionado">+</i>' : ''}<small>${[a.age && `${a.age} años`, a.citizenship].filter(Boolean).map(esc).join(', ')}</small></span></span>
+      <small class="sq-st">${rstat(a, 'appearances')} PJ<br>${rstat(a, 'totalGoals')} G, ${rstat(a, 'goalAssists')} A</small></a>`).join('')}` : '';
+  }).join('');
+
+  const ask = `Analiza a ${t.displayName}: momento actual, fortalezas, debilidades y su próximo partido`;
+  briefs.set(ask, `<equipo>\n${t.displayName} (${leagueName(lg)}${place ? `, lugar ${place}` : ''}, récord ${t.recordSummary ?? '?'} G-E-P).\n` +
+    `Últimos resultados: ${results.slice(0, 10).map(x => `${x.date.slice(0, 10)} ${x.home ? 'vs' : 'en'} ${x.op?.displayName} ${x.gf}-${x.ga} (${x.comp})`).join('; ')}\n` +
+    `Próximos: ${coming.slice(0, 3).map(x => `${x.date.slice(0, 10)} ${x.home ? 'vs' : 'en'} ${x.op?.displayName} (${x.comp})`).join('; ') || 'ninguno'}\n` +
+    `Goleadores: ${players.filter(a => rstat(a, 'totalGoals')).sort((a, b) => rstat(b, 'totalGoals') - rstat(a, 'totalGoals')).slice(0, 5).map(a => `${a.displayName} ${rstat(a, 'totalGoals')}`).join(', ') || 'sin dato'}\n` +
+    `Lesionados: ${hurt.map(a => a.displayName).join(', ') || 'ninguno reportado'}\n</equipo>`);
+
+  const key = `equipo:${id}`, tab = matchTab.get(key) ?? 'detalles', n = teamXi.get(id) ?? 5;
+  const tabs = [['detalles', 'Detalles'], ['partidos', 'Partidos'], ['plantilla', 'Plantilla']];
+  const panel = (k, html) => `<section class="team-body" data-panel="${k}" ${k === tab ? '' : 'hidden'}>${html}</section>`;
   const following = isFav(id);
   main.innerHTML = `<article class="team-view">
     <header class="pitch team-head">
       <button class="back" type="button" data-back aria-label="Volver">‹</button>
-      ${img(t.logos?.[0]?.href, 'crest big')}
+      ${img(logo, 'crest big')}
       <h2>${esc(t.displayName)}</h2>
-      <p class="comp">${esc((t.standingSummary ?? '').replace(/^(\d+)\w{2} in .+$/, `Lugar $1 en ${leagueName(lg)}`) || leagueName(lg))}${t.record?.items?.[0]?.summary ? `, récord ${esc(t.record.items[0].summary)} (G-E-P)` : ''}</p>
-      <button class="follow" type="button" data-follow="${esc(id)}" data-lg="${esc(lg)}" data-name="${esc(t.displayName)}" data-logo="${esc(t.logos?.[0]?.href ?? '')}" aria-pressed="${following}">${following ? '★ Siguiendo' : '☆ Seguir equipo'}</button>
+      <p class="comp">${esc(place ? `Lugar ${place} en ${leagueName(lg)}` : leagueName(lg))}${t.recordSummary ? `, récord ${esc(t.recordSummary)} (G-E-P)` : ''}</p>
+      <button class="follow" type="button" data-follow="${esc(id)}" data-lg="${esc(lg)}" data-name="${esc(t.displayName)}" data-logo="${esc(logo ?? '')}" aria-pressed="${following}">${following ? '★ Siguiendo' : '☆ Seguir equipo'}</button>
     </header>
-    <section class="team-body">
-      ${results.length ? `<h3 class="group">Forma <span class="chips-f">${[...results].slice(0, 5).reverse().map(x => `<i class="r-${RES[x.r][1]}">${RES[x.r][0]}</i>`).join('')}</span></h3>` : ''}
-      <h3 class="group">Próximos partidos</h3>${coming.map(line).join('') || '<p class="note">Sin partidos programados.</p>'}
+    <div class="seg" role="tablist" data-match="${esc(key)}">${tabs.map(([k, label]) => `<button role="tab" aria-selected="${k === tab}" data-tab="${k}">${label}</button>`).join('')}</div>
+    ${panel('detalles', `
+      <button class="btn ai-btn" type="button" data-ai-ask="${esc(ask)}">Analizar al equipo con IA</button>
+      ${nextCard}
+      ${form ? `<h3 class="group">Forma reciente</h3><div class="form5">${form}</div>` : ''}
+      ${results.length ? `<h3 class="group">Titulares habituales <span class="seg-mini">${[5, 10].map(k => `<button type="button" data-xi="${k}" aria-pressed="${k === n}">${k} partidos</button>`).join('')}</span></h3>
+        <div data-usual data-team="${esc(id)}" data-games="${esc(results.map(x => x.id).join(','))}"><p class="note">Calculando con sus últimos partidos…</p></div>` : ''}
+      ${numbers}
+      ${leaders ? `<h3 class="group">Figuras en ${esc(leagueName(lg))}</h3>${leaders}` : ''}
+      ${injuries}
+      ${tours ? `<h3 class="group">Torneos</h3><div class="tours">${tours}</div>` : ''}
+      ${facts ? `<h3 class="group">Ficha del club</h3><dl class="facts-list">${facts}</dl>` : ''}`)}
+    ${panel('partidos', `<h3 class="group">Próximos partidos</h3>${coming.slice(0, 10).map(line).join('') || '<p class="note">Sin partidos programados.</p>'}
       <h3 class="group">Resultados</h3>${results.map(line).join('') || '<p class="note">Sin resultados esta temporada.</p>'}
-      ${LEAGUES.some(l => l.id === lg) ? `<a class="btn ghost" href="#/tablas/${esc(lg)}">Ver tabla de ${esc(leagueName(lg))}</a>` : ''}
-    </section></article>`;
+      ${LEAGUES.some(l => l.id === lg) ? `<a class="btn ghost" href="#/tablas/${esc(lg)}">Ver tabla de ${esc(leagueName(lg))}</a>` : ''}`)}
+    ${panel('plantilla', plantilla ? `${plantilla}<p class="note">PJ, goles (G) y asistencias (A) en ${esc(leagueName(lg))}. + = lesionado.</p>` : '<p class="note">ESPN no tiene la plantilla de este equipo.</p>')}
+    </article>`;
+  const usual = main.querySelector('[data-usual]');
+  if (usual) usualXI(usual, n);
+}
+
+// "Titulares habituales": lib.probableXI over the last n matches, showing how many of them each one started.
+async function usualXI(el, n) {
+  el.dataset.n = n;
+  const id = el.dataset.team, ids = el.dataset.games.split(',').filter(Boolean).slice(0, n);
+  const sums = await Promise.all(ids.map(g => cached(`sum:${g}`, () => get(`${API}/all/summary?event=${encodeURIComponent(g)}`)).catch(() => null)));
+  if (+el.dataset.n !== n) return; // the other button was tapped meanwhile
+  const rosters = sums.map(x => x?.rosters?.find(r => r.team.id === id));
+  const m = probableXI(rosters);
+  if (!m) { el.innerHTML = '<p class="note">Sin alineaciones registradas en sus últimos partidos.</p>'; return; }
+  const forms = {};
+  rosters.forEach(r => { if (r?.formation) forms[r.formation] = (forms[r.formation] ?? 0) + 1; });
+  const [f, fn] = Object.entries(forms).sort((a, b) => b[1] - a[1])[0] ?? [];
+  el.innerHTML = lineupBlock(rosters.find(Boolean).team, null, m.starters.map(p => ({ ...p, tally: `${p.starts}/${m.n}` })),
+    `Formación principal: ${f ? `${f} (${fn} de ${m.n} partidos)` : 'sin dato'}. El número es cuántas veces fue titular.`);
 }
 
 const STAT_ES = { STRT: 'Titular', APP: 'Partidos', G: 'Goles', A: 'Asistencias', SHOT: 'Tiros', SOG: 'Tiros a puerta', FC: 'Faltas cometidas',
@@ -886,10 +995,16 @@ document.addEventListener('click', e => {
   else if (t.dataset.retry != null) { route(); }
   else if (t.dataset.back != null) { history.length > 1 ? history.back() : (location.hash = '#/'); }
   else if (t.dataset.tab) {
-    const view = t.closest('.match-view');
+    const view = t.closest('article'); // match or team page
     view.querySelectorAll('[role=tab]').forEach(b => b.setAttribute('aria-selected', b === t));
     view.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== t.dataset.tab; });
     matchTab.set(t.closest('[data-match]').dataset.match, t.dataset.tab);
+  }
+  else if (t.dataset.xi) {
+    const el = main.querySelector('[data-usual]'), n = +t.dataset.xi;
+    teamXi.set(el.dataset.team, n);
+    t.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === t));
+    el.innerHTML = loading(); usualXI(el, n);
   }
   else if (t.dataset.move != null) { myLeagues = moveItem(myLeagues, +t.dataset.move, +t.dataset.delta); save('ligas', myLeagues); viewSettings(); }
   else if (t.dataset.remove) { myLeagues = myLeagues.filter(id => id !== t.dataset.remove); save('ligas', myLeagues); viewSettings(); }

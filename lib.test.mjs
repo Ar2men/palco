@@ -102,6 +102,7 @@ console.log('streaks ok');
   assert.equal(m.n, 3);
   assert.deepEqual(m.starters.map(p => p.athlete.id).sort(), ['d2', 'f2', 'gk', 'm1']);
   assert.equal(m.starters.find(p => p.athlete.id === 'gk').pct, 100);
+  assert.equal(m.starters.find(p => p.athlete.id === 'm1').starts, 2); // plain count, for "titular en 2 de 3"
   assert.equal(m.starters.find(p => p.athlete.id === 'd2').position.abbreviation, 'CD');
   assert.deepEqual(m.out.map(o => o.p.athlete.id).sort(), ['d1', 'x']);
   assert.match(m.out.find(o => o.p.athlete.id === 'd1').reason, /Suspendido/);

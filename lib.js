@@ -221,6 +221,6 @@ export function probableXI(rosters, today) {
   }
   for (const s of slots) s.who ??= pool.find(x => !slots.some(o => o.who === x)); // no one fits that line: best one left
   const starters = slots.filter(s => s.who).map(s => ({ ...s.who.p, starter: true, stats: [], subbedIn: false, subbedOut: false,
-    position: { ...s.who.p.position, abbreviation: s.pos }, pct: Math.round(100 * s.who.score / total) }));
+    position: { ...s.who.p.position, abbreviation: s.pos }, pct: Math.round(100 * s.who.score / total), starts: s.who.starts }));
   return { formation: games[0].formation, starters, out, n: games.length };
 }
