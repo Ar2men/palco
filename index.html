@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Palco</title>
 <meta name="description" content="Tus ligas de fútbol, en tu orden. Sin anuncios ni apuestas.">
-<meta name="theme-color" content="#f5f8f5" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0f1c15" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f2f5f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c1310" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -27,7 +27,7 @@ function palcoError(msg) {
   el.textContent = 'Palco tuvo un error. Mándale una captura de esto a quien hizo la app:\n' + String(msg).slice(0, 400);
 }
 addEventListener('error', function (e) { if (e.message) palcoError(e.message + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : '')); });
-addEventListener('unhandledrejection', function (e) { palcoError(e.reason && (e.reason.stack || e.reason)); });
+addEventListener('unhandledrejection', function (e) { if (e.reason && e.reason.message === 'stale') return; palcoError(e.reason && (e.reason.stack || e.reason)); });
 </script>
 <script type="module" src="app.js"></script>
 </head>

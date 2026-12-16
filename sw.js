@@ -1,6 +1,6 @@
 // Network first for everything, cache as fallback: always fresh scores, and the last ones still show offline.
 // shortcut: the data cache grows by one small JSON per day/match you open; clear site data if it ever matters.
-const CACHE = 'palco-v19';
+const CACHE = 'palco-v20';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'lib.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
@@ -16,7 +16,9 @@ self.addEventListener('fetch', e => {
   e.respondWith(go.then(res => {
     if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
     return res;
-  }).catch(() => caches.match(e.request, { ignoreSearch: url.origin === location.origin })));
+  }).catch(() => caches.match(e.request, { ignoreSearch: url.origin === location.origin }).then(old =>
+    // mark ESPN copies so the app says "sin conexión" instead of "recién actualizado"
+    old && url.origin !== location.origin ? new Response(old.body, { status: old.status, headers: { 'content-type': 'application/json', 'x-palco-cache': '1' } }) : old)));
 });
 
 // Goal alerts: the push carries no text; ask Palco's server what happened and show it.

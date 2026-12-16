@@ -18,7 +18,27 @@ export const LEAGUES = [
   { id: 'por.1', logo: 14, name: 'Liga Portugal' },
   { id: 'ned.1', logo: 11, name: 'Eredivisie' },
   { id: 'fifa.world', logo: 4, name: 'Copa del Mundo' },
+  { id: 'ksa.1', logo: 2488, name: 'Saudi Pro League' },
+  { id: 'eng.league_cup', logo: 41, name: 'EFL Cup (Carabao)' },
+  { id: 'esp.copa_del_rey', logo: 80, name: 'Copa del Rey' },
+  { id: 'fifa.intercontinental_cup', name: 'Copa Intercontinental' },
+  { id: 'eng.fa', logo: 40, name: 'FA Cup' },
+  { id: 'ita.coppa_italia', logo: 2192, name: 'Coppa Italia' },
+  { id: 'ger.dfb_pokal', logo: 2061, name: 'DFB Pokal' },
+  { id: 'fra.coupe_de_france', logo: 182, name: 'Copa de Francia' },
+  { id: 'esp.super_cup', logo: 431, name: 'Supercopa de España' },
+  { id: 'uefa.europa.conf', logo: 20296, name: 'Conference League' },
+  { id: 'conmebol.libertadores', logo: 58, name: 'Copa Libertadores' },
+  { id: 'conmebol.sudamericana', logo: 1208, name: 'Copa Sudamericana' },
+  { id: 'concacaf.leagues.cup', logo: 2410, name: 'Leagues Cup' },
+  { id: 'fifa.cwc', logo: 1932, name: 'Mundial de Clubes' },
+  { id: 'eng.2', logo: 24, name: 'Championship' },
+  { id: 'tur.1', logo: 18, name: 'Süper Lig' },
+  { id: 'sco.1', logo: 45, name: 'Scottish Premiership' },
+  { id: 'ksa.kings.cup', name: 'Copa del Rey Saudí' },
 ];
+// Added to everyone's saved list once (app.js): the cups of the big leagues were missing from the day view.
+export const ADDED_LEAGUES = ['ksa.1', 'eng.league_cup', 'esp.copa_del_rey', 'fifa.intercontinental_cup', 'ita.coppa_italia', 'eng.fa'];
 export const leagueLogo = id => { const n = LEAGUES.find(l => l.id === id)?.logo; return n ? `https://a.espncdn.com/i/leaguelogos/soccer/500/${n}.png` : ''; };
 export const DEFAULT_LEAGUES = ['mex.1', 'eng.1', 'esp.1', 'uefa.champions'];
 

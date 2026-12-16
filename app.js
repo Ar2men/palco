@@ -1,4 +1,4 @@
-import { LEAGUES, DEFAULT_LEAGUES, ymd, addDays, datesAround, uniqueEvents, eventsForDay,
+import { LEAGUES, DEFAULT_LEAGUES, ADDED_LEAGUES, ymd, addDays, datesAround, uniqueEvents, eventsForDay,
   simplifyEvent, simplifyStandings, statusLabel, moveItem, md, pitchRows, decimalOdds, weatherText, pickPlace, eventExtras, leagueLogo, teamStreaks, h2hStreaks, momentum, probableXI } from './lib.js';
 
 // shortcut: ESPN's public API is unofficial and undocumented; if it changes, only get()/the views below need fixing.
@@ -13,6 +13,7 @@ const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; 
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode: settings last this session */ } };
 
 let myLeagues = load('ligas', DEFAULT_LEAGUES).filter(id => LEAGUES.some(l => l.id === id));
+if (!load('ligas-v2', false)) { myLeagues = [...myLeagues, ...ADDED_LEAGUES.filter(id => !myLeagues.includes(id))]; save('ligas', myLeagues); save('ligas-v2', true); }
 let h12 = load('h12', true);
 let day = new Date(); // always opens on today, on purpose
 let timer;
@@ -37,11 +38,24 @@ const img = (src, cls = 'crest') => src ? `<img class="${cls}" src="${esc(src)}"
 const scoreboard = async (id, dates) =>
   uniqueEvents(await Promise.all(dates.map(d => get(`${API}/${id}/scoreboard?dates=${d}`).then(r => r.events ?? []))));
 
-async function get(url) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  return r.json();
+// no-store: ESPN sends max-age=152, so without it the phone re-reads scores up to 2.5 min old.
+// The timeout matters on iPhone: a request lost while switching Wi-Fi/4G never settles, and the screen froze on "cargando".
+async function json(url, ms = 15000) {
+  const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+  const t = setTimeout(() => ctl?.abort(), ms);
+  try {
+    const r = await fetch(url, { cache: 'no-store', signal: ctl?.signal });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    if (r.headers.get('x-palco-cache')) offline = true; // sw.js answered from its copy: no network
+    return await r.json();
+  } catch (err) { throw err.name === 'AbortError' ? new Error('ESPN tardó demasiado en responder') : err; }
+  finally { clearTimeout(t); }
 }
+// Every route() bumps seq; a slower, older screen must not paint over the one opened after it.
+let seq = 0, offline = false;
+const STALE = new Error('stale');
+const guard = () => { const my = seq; return () => { if (my !== seq) throw STALE; }; };
+async function get(url) { const check = guard(); const d = await json(url); check(); return d; }
 
 /* ---------- views ---------- */
 
@@ -78,7 +92,9 @@ async function viewDay() {
   if (quietRender) days.hidden = false; else renderDays(); // a refresh must not move the day strip
   if (!myLeagues.length) return noLeagues();
   if (!quietRender) main.innerHTML = loading();
+  const check = guard();
   const res = await Promise.allSettled(myLeagues.map(id => scoreboard(id, datesAround(day))));
+  check();
   let html = '';
   const empty = [], live = [], playing = [], favs = [];
   res.forEach((r, i) => {
@@ -108,7 +124,9 @@ async function viewUpcoming() {
   if (!myLeagues.length) return noLeagues();
   if (!quietRender) main.innerHTML = loading();
   const today = new Date();
+  const check = guard();
   const res = await Promise.allSettled(myLeagues.map(id => scoreboard(id, datesAround(today, 0, 7))));
+  check();
   const all = [];
   res.forEach((r, i) => r.status === 'fulfilled' && r.value.forEach(e => {
     const s = simplifyEvent(e);
@@ -224,7 +242,8 @@ async function viewMatch(lg, id) {
     ${panel('jugadores', players ? players : '<p class="note">Las estadísticas de cada jugador aparecen cuando empieza el partido.</p>')}
     ${panel('alineaciones', `${lineup}<div data-probable><p class="note">Calculando ${lineup ? '' : 'alineación probable y '}bajas…</p></div>`)}
   </article>`;
-  lineupModel(d, [home, away], comp.date, !!lineup, ask).then(html => { const el = main.querySelector('[data-probable]'); if (el) el.innerHTML = html; });
+  lineupModel(d, [home, away], comp.date, !!lineup, ask).catch(() => '<p class="note">No se pudo calcular la alineación probable.</p>')
+    .then(html => { const el = main.querySelector('[data-probable]'); if (el) el.innerHTML = html; });
   if (venue) weatherFor(venue, comp.date).then(txt => { const el = main.querySelector('[data-weather]'); if (el && txt) el.textContent = txt; });
 }
 
@@ -291,7 +310,7 @@ const lastFive = (d, c) => newestFirst(d.lastFiveGames?.find(t => t.team.id === 
 async function lineupModel(d, sides, kickoff, official, ask) {
   const due = fmtTime(new Date(new Date(kickoff).getTime() - 3600e3).toISOString());
   const models = await Promise.all(sides.map(async c => {
-    const sums = await Promise.all(lastFive(d, c).map(g => cached(`sum:${g.id}`, () => get(`${API}/all/summary?event=${encodeURIComponent(g.id)}`)).catch(() => null)));
+    const sums = await Promise.all(lastFive(d, c).map(g => cached(`sum:${g.id}`, () => json(`${API}/all/summary?event=${encodeURIComponent(g.id)}`)).catch(() => null)));
     const rosters = sums.map(s => s?.rosters?.find(x => x.team.id === c.team.id));
     const today = official ? d.rosters?.find(x => x.team.id === c.team.id)?.roster : null;
     return { c, team: rosters.find(Boolean)?.team ?? c.team, m: probableXI(rosters, today) };
@@ -616,7 +635,7 @@ const opName = x => x.op?.shortDisplayName || x.op?.displayName || '';
 
 async function viewTeam(lg, id) {
   if (!quietRender) main.innerHTML = loading();
-  const tid = encodeURIComponent(id);
+  const tid = encodeURIComponent(id), check = guard();
   // ESPN's /teams/{id} has no CORS header; schedule and roster carry the team info.
   // "all" spans every competition but only the newest season (empty between Liga MX tournaments), so the league's own list is merged in.
   const [past, pastLg, next, squad, club] = await Promise.all([
@@ -626,6 +645,7 @@ async function viewTeam(lg, id) {
     get(`${API}/${lg}/teams/${tid}/roster`).catch(() => ({})),
     get(`${CORE}/${lg}/teams/${tid}`).catch(() => ({})),
   ]);
+  check();
   const t = { ...pastLg.team, ...squad.team };
   const logo = t.logo || t.logos?.[0]?.href, me = esc(t.shortDisplayName || t.displayName);
   const row = e => {
@@ -733,14 +753,14 @@ async function viewTeam(lg, id) {
     ${panel('plantilla', plantilla ? `${plantilla}<p class="note">PJ, goles (G) y asistencias (A) en ${esc(leagueName(lg))}. + = lesionado.</p>` : '<p class="note">ESPN no tiene la plantilla de este equipo.</p>')}
     </article>`;
   const usual = main.querySelector('[data-usual]');
-  if (usual) usualXI(usual, n);
+  if (usual) usualXI(usual, n).catch(() => { usual.innerHTML = '<p class="note">No se pudieron cargar sus alineaciones.</p>'; });
 }
 
 // "Titulares habituales": lib.probableXI over the last n matches, showing how many of them each one started.
 async function usualXI(el, n) {
   el.dataset.n = n;
   const id = el.dataset.team, ids = el.dataset.games.split(',').filter(Boolean).slice(0, n);
-  const sums = await Promise.all(ids.map(g => cached(`sum:${g}`, () => get(`${API}/all/summary?event=${encodeURIComponent(g)}`)).catch(() => null)));
+  const sums = await Promise.all(ids.map(g => cached(`sum:${g}`, () => json(`${API}/all/summary?event=${encodeURIComponent(g)}`)).catch(() => null)));
   if (+el.dataset.n !== n) return; // the other button was tapped meanwhile
   const rosters = sums.map(x => x?.rosters?.find(r => r.team.id === id));
   const m = probableXI(rosters);
@@ -758,11 +778,13 @@ const POS_ES = { Goalkeeper: 'Portero', Defender: 'Defensa', Midfielder: 'Medioc
 
 async function viewPlayer(id) {
   if (!quietRender) main.innerHTML = loading();
+  const check = guard();
   const [prof, over, log] = await Promise.all([
     get(`${ATH}/${encodeURIComponent(id)}`),
     get(`${ATH}/${encodeURIComponent(id)}/overview`).catch(() => ({})),
     get(`${ATH}/${encodeURIComponent(id)}/gamelog`).catch(() => ({})),
   ]);
+  check();
   const a = prof.athlete ?? {};
   const cm = a.height ? Math.round(a.height * 2.54) : null, kg = a.weight ? Math.round(a.weight * 0.4536) : null;
   const facts = [a.age && `${a.age} años`, POS_ES[a.position?.displayName] ?? a.position?.displayName, a.citizenship, cm && `${(cm / 100).toFixed(2)} m`, kg && `${kg} kg`].filter(Boolean);
@@ -799,7 +821,7 @@ async function viewPlayer(id) {
 async function viewSearch() {
   if (!quietRender) main.innerHTML = `<div class="search"><input type="search" id="q" placeholder="Busca un equipo de tus ligas" aria-label="Buscar equipo" autocomplete="off"><div id="results">${loading()}</div></div>`;
   // ESPN's /teams list has no CORS header; every league table lists its teams too.
-  const lists = await Promise.allSettled(myLeagues.map(lg => cached(`table:${lg}`, () => get(`${API_STANDINGS}/${lg}/standings`))
+  const lists = await Promise.allSettled(myLeagues.map(lg => cached(`table:${lg}`, () => json(`${API_STANDINGS}/${lg}/standings`))
     .then(d => (d.children?.length ? d.children : [d]).flatMap(g => g.standings?.entries ?? []).map(e => ({ ...e.team, lg })))));
   const seen = new Set();
   allTeams = lists.flatMap(r => r.status === 'fulfilled' ? r.value : []).filter(t => !seen.has(t.id + t.lg) && seen.add(t.id + t.lg));
@@ -916,26 +938,29 @@ const newGoals = [];
 
 async function route(quiet = false) {
   clearTimeout(timer);
+  const my = ++seq;
   const [name, ...args] = location.hash.replace(/^#\/?/, '').split('/');
   const view = routes[name] ?? viewDay;
   const tab = ['partido', 'equipo', 'jugador', 'buscar'].includes(name) ? null : `#/${routes[name] ? name : ''}`;
   document.querySelectorAll('.tabs a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === tab));
   if (view !== viewDay) days.hidden = true;
   document.body.dataset.view = name || 'hoy';
-  quietRender = quiet; liveNow = false;
+  quietRender = quiet; liveNow = false; offline = false;
   main.classList.toggle('enter', !quiet); // animate on screen changes, not on live refreshes
   let ok = true;
   try {
     await view(...args.map(decodeURIComponent));
   } catch (err) {
+    if (my !== seq) return; // a newer screen took over and runs its own refresh timer
     ok = false;
     console.error(err);
     const msg = navigator.onLine ? 'ESPN no mandó los datos de esta pantalla. Intenta en un momento.' : 'Sin conexión a internet. Revisa tu conexión.';
     if (!quiet) main.innerHTML = `<div class="empty"><p>${msg}</p><button class="btn" data-retry>Reintentar</button></div>`;
   }
+  if (my !== seq) return;
   if (!quiet) { window.scrollTo(0, 0); main.focus({ preventScroll: true }); }
   const every = REFRESH[routes[name] ? name : ''];
-  if (ok && every) updatedAt = Date.now();
+  if (ok && every && !offline) updatedAt = Date.now();
   showGoals();
   renderStatus(every);
   if (every) timer = setTimeout(() => { if (!document.hidden) route(true); }, (liveNow ? LIVE_REFRESH : every) * 1000);
@@ -947,8 +972,9 @@ function renderStatus(every = REFRESH[location.hash.replace(/^#\/?/, '').split('
   if (!every || !updatedAt) { el.hidden = true; return; }
   const secs = Math.round((Date.now() - updatedAt) / 1000);
   el.hidden = false;
-  el.classList.toggle('live', liveNow);
-  el.querySelector('span').textContent = (liveNow ? 'En vivo, ' : '') + (secs < 5 ? 'recién actualizado' : `hace ${secs < 60 ? secs + ' s' : Math.round(secs / 60) + ' min'}`);
+  el.classList.toggle('live', liveNow && !offline);
+  el.classList.toggle('off', offline);
+  el.querySelector('span').textContent = (offline ? 'Sin conexión, datos de ' : liveNow ? 'En vivo, ' : '') + (secs < 5 ? 'recién actualizado' : `hace ${secs < 60 ? secs + ' s' : Math.round(secs / 60) + ' min'}`);
 }
 setInterval(() => !document.hidden && renderStatus(), 5000);
 
@@ -1004,7 +1030,7 @@ document.addEventListener('click', e => {
     const el = main.querySelector('[data-usual]'), n = +t.dataset.xi;
     teamXi.set(el.dataset.team, n);
     t.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === t));
-    el.innerHTML = loading(); usualXI(el, n);
+    el.innerHTML = loading(); usualXI(el, n).catch(() => { el.innerHTML = '<p class="note">No se pudieron cargar sus alineaciones.</p>'; });
   }
   else if (t.dataset.move != null) { myLeagues = moveItem(myLeagues, +t.dataset.move, +t.dataset.delta); save('ligas', myLeagues); viewSettings(); }
   else if (t.dataset.remove) { myLeagues = myLeagues.filter(id => id !== t.dataset.remove); save('ligas', myLeagues); viewSettings(); }
@@ -1029,7 +1055,7 @@ let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
   if (Date.now() - hiddenAt > 10 * 60e3 && !location.hash.startsWith('#/partido')) { day = new Date(); }
-  if (Date.now() - hiddenAt > 5e3 && location.hash !== '#/ia') route(true); // back in the app: fresh data right away
+  if (location.hash !== '#/ia') route(true); // back in the app: fresh data right away (a timer may have fired while hidden)
 });
 
 window.addEventListener('hashchange', () => route());
