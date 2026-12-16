@@ -1,1 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><title>Palco</title><path fill="#000" fill-rule="evenodd" d="M58 40H150L202 92V124L150 176H110V216H58ZM106 80H140L162 102V114L140 136H106Z"/><circle cx="131" cy="108" r="17" fill="#000"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><title>Palco</title><g transform="translate(-8 6)"><path fill="#000" d="M56 52h28v160h-28ZM56 108a56 56 0 1 1 112 0a56 56 0 1 1 -112 0ZM84 108a28 28 0 1 0 56 0a28 28 0 1 0 -56 0Z"/><circle cx="192" cy="56" r="24" fill="#000"/></g></svg>

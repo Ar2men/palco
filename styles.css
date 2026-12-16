@@ -75,7 +75,7 @@ img { display: block; }
   margin: 0; font: 700 1.75rem/1 var(--display); letter-spacing: -0.01em; color: var(--ink);
   display: flex; align-items: center; gap: 8px;
 }
-.top h1 img { width: 28px; height: 28px; border-radius: 7px; box-shadow: 0 0 14px var(--glow, transparent); }
+.wordmark { display: block; height: 30px; width: auto; } /* palco wordmark: ink follows the theme, the dot is the accent */
 #status {
   display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; cursor: pointer;
   border: 1px solid var(--line); background: var(--surface); border-radius: 999px; font-size: 0.8rem; color: var(--muted);
