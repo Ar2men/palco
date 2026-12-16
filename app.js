@@ -20,6 +20,13 @@ let timer;
 let theme = load('tema', 'auto');
 const applyTheme = () => { if (theme === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = theme; };
 applyTheme();
+// What the user tunes in Ajustes. Look prefs land as data-* on <html> and CSS does the rest.
+const PREFS = { acento: 'verde', letra: 'normal', compacto: false, inicio: '', sinSpoilers: false, ocultarFinal: false, momios: true, avisosGol: true };
+let prefs = { ...PREFS, ...load('prefs', {}) };
+const applyPrefs = () => Object.assign(document.documentElement.dataset,
+  { accent: prefs.acento, text: prefs.letra, compact: prefs.compacto, nospoil: prefs.sinSpoilers, nomomios: !prefs.momios });
+applyPrefs();
+const setPref = (k, v) => { prefs[k] = v; save('prefs', prefs); applyPrefs(); };
 let favTeams = load('favoritos', []); // [{ id, lg, name, logo }]
 const isFav = id => favTeams.some(t => t.id === id);
 
@@ -97,11 +104,14 @@ async function viewDay() {
   check();
   let html = '';
   const empty = [], live = [], playing = [], favs = [];
+  let hiddenDone = 0;
   res.forEach((r, i) => {
     const id = myLeagues[i];
     if (r.status === 'rejected') { if (!dayFilter || dayFilter === id) html += leagueBlock(id, `<p class="note">No se pudo cargar esta liga.</p>`); return; }
-    const evs = eventsForDay(r.value, day);
-    if (!evs.length) return empty.push(leagueName(id));
+    const all = eventsForDay(r.value, day), evs = prefs.ocultarFinal ? all.filter(e => e.state !== 'post') : all;
+    if (!all.length) return empty.push(leagueName(id));
+    hiddenDone += all.length - evs.length;
+    if (!evs.length) return;
     playing.push(id);
     evs.filter(e => e.state === 'in').forEach(e => live.push({ e, lg: id }));
     evs.filter(e => isFav(e.home.id) || isFav(e.away.id)).forEach(e => favs.push({ e, lg: id }));
@@ -116,7 +126,9 @@ async function viewDay() {
   if (dayFilter === 'fav') html = '';
   main.innerHTML = html || favBlock
     ? liveStrip(dayFilter && dayFilter !== 'fav' ? live.filter(x => x.lg === dayFilter) : live) + filters + (dayFilter && dayFilter !== 'fav' ? '' : favBlock) + html +
-      (empty.length && !dayFilter ? `<p class="rest">Sin partidos este día: ${empty.map(esc).join(', ')}.</p>` : '')
+      (empty.length && !dayFilter ? `<p class="rest">Sin partidos este día: ${empty.map(esc).join(', ')}.</p>` : '') +
+      (hiddenDone ? `<p class="rest">${count(hiddenDone, 'partido terminado oculto', 'partidos terminados ocultos')}. Cámbialo en Ajustes.</p>` : '')
+    : hiddenDone ? `<div class="empty"><p>Ya terminaron los ${count(hiddenDone, 'partido', 'partidos')} de hoy (los ocultas en Ajustes).</p><a class="btn" href="#/proximos">Ver próximos partidos</a></div>`
     : `<div class="empty"><p>Tus ligas no juegan este día.</p><a class="btn" href="#/proximos">Ver próximos partidos</a></div>`;
 }
 
@@ -242,7 +254,7 @@ async function viewMatch(lg, id) {
     ${panel('jugadores', players ? players : '<p class="note">Las estadísticas de cada jugador aparecen cuando empieza el partido.</p>')}
     ${panel('alineaciones', `${lineup}<div data-probable><p class="note">Calculando ${lineup ? '' : 'alineación probable y '}bajas…</p></div>`)}
   </article>`;
-  lineupModel(d, [home, away], comp.date, !!lineup, ask).catch(() => '<p class="note">No se pudo calcular la alineación probable.</p>')
+  lineupModel(d, [home, away], comp.date, !!lineup, ask, lg).catch(() => '<p class="note">No se pudo calcular la alineación probable.</p>')
     .then(html => { const el = main.querySelector('[data-probable]'); if (el) el.innerHTML = html; });
   if (venue) weatherFor(venue, comp.date).then(txt => { const el = main.querySelector('[data-weather]'); if (el && txt) el.textContent = txt; });
 }
@@ -307,13 +319,19 @@ function playersTable(r) {
 // Palco's own model (lib.probableXI) over each team's last 5 matches: probable XI with start chances, plus absences.
 const newestFirst = ev => [...ev].sort((a, b) => (b.gameDate ?? '').localeCompare(a.gameDate ?? ''));
 const lastFive = (d, c) => newestFirst(d.lastFiveGames?.find(t => t.team.id === c.team.id)?.events ?? []);
-async function lineupModel(d, sides, kickoff, official, ask) {
+async function lineupModel(d, sides, kickoff, official, ask, lg) {
   const due = fmtTime(new Date(new Date(kickoff).getTime() - 3600e3).toISOString());
   const models = await Promise.all(sides.map(async c => {
     const sums = await Promise.all(lastFive(d, c).map(g => cached(`sum:${g.id}`, () => json(`${API}/all/summary?event=${encodeURIComponent(g.id)}`)).catch(() => null)));
     const rosters = sums.map(s => s?.rosters?.find(x => x.team.id === c.team.id));
     const today = official ? d.rosters?.find(x => x.team.id === c.team.id)?.roster : null;
-    return { c, team: rosters.find(Boolean)?.team ?? c.team, m: probableXI(rosters, today) };
+    // whole squad minus today's matchday list = left out (injured, suspended, not picked)
+    const slug = lg === 'all' ? d.header?.league?.slug : lg;
+    const squad = today && slug ? await cached(`squad:${slug}:${c.team.id}`, () => json(`${API}/${slug}/teams/${c.team.id}/roster`)).catch(() => null) : null;
+    const called = new Set((today ?? []).map(p => p.athlete?.id));
+    const times = (id, starter) => rosters.filter(r => r?.roster?.some(p => p.athlete?.id === id && (!starter || p.starter))).length;
+    const left = squad?.athletes?.length ? squad.athletes.filter(a => !called.has(a.id)).map(a => ({ a, n: times(a.id), st: times(a.id, true) })).sort((x, y) => y.st - x.st || y.n - x.n) : null;
+    return { c, team: rosters.find(Boolean)?.team ?? c.team, m: probableXI(rosters, today), left, games: rosters.filter(Boolean).length };
   }));
   const bajas = ({ m }) => !m ? '' : m.out.length
     ? `<h4>Bajas probables</h4><ol class="bajas">${m.out.map(o => `<li><span class="num">${esc(o.p.jersey)}</span><span><b>${esc(o.p.athlete?.displayName)}</b><small>${esc(o.reason)}</small></span></li>`).join('')}</ol>`
@@ -321,8 +339,18 @@ async function lineupModel(d, sides, kickoff, official, ask) {
   const text = models.filter(x => x.m).map(({ c, m }) => `Modelo Palco ${c.team.displayName}: ${official ? '' : `XI probable (${m.formation ?? '?'}) ${m.starters.map(p => `${p.athlete?.displayName} ${p.pct}%`).join(', ')}. `}` +
     `Bajas probables: ${m.out.map(o => `${o.p.athlete?.displayName} (${o.reason})`).join('; ') || 'ninguna detectada'}`).join('\n');
   if (text && briefs.has(ask)) briefs.set(ask, `${briefs.get(ask)}\n${text}`);
-  const source = `<p class="note">ESPN no publica el parte médico: las bajas son titulares habituales que no ${official ? 'están en la convocatoria de hoy' : 'fueron convocados en su último partido'} o que vienen de ser expulsados.</p>`;
-  if (official) return `<h3 class="group">Bajas (no juegan hoy)</h3>${models.map(x => `<div class="lineup"><h3>${img(x.team.logo || x.team.logos?.[0]?.href)} ${esc(x.team.shortDisplayName || x.team.displayName)}</h3>${bajas(x)}</div>`).join('')}${source}`;
+  const pos = a => POS_ES[a.position?.displayName] ?? a.position?.displayName ?? '';
+  const li = x => ({ a, n, st }) => `<li><span class="num">${esc(a.jersey ?? '')}</span><span><b>${esc(a.displayName)}</b><small>${esc([
+    a.injuries?.length ? `Lesión: ${a.injuries[0].status || a.injuries[0].details?.type || 'baja'}` : '',
+    x.m?.out.some(o => o.p.athlete?.id === a.id && o.reason.startsWith('Suspendido')) ? 'Suspendido: expulsado en su último partido' : '',
+    pos(a), st ? `titular en ${st} de sus últimos ${x.games}` : n ? `convocado en ${n} de sus últimos ${x.games}` : ''].filter(Boolean).join(' · '))}</small></span></li>`;
+  const leftOut = x => {
+    if (!x.left) return '';
+    const usual = x.left.filter(o => o.n), rest = x.left.filter(o => !o.n);
+    return `<h4>Fuera de la convocatoria</h4>${usual.length ? `<ol class="bajas">${usual.map(li(x)).join('')}</ol>` : '<p class="note">Todos sus habituales están convocados.</p>'}
+      ${rest.length ? `<details class="out-squad"><summary>Resto de la plantilla sin convocar (${rest.length})</summary><ol class="bajas">${rest.map(li(x)).join('')}</ol></details>` : ''}`; };
+  const source = `<p class="note">ESPN no publica el parte médico, así que no dice el motivo: ${official ? 'aquí está quién de la plantilla no entró en la convocatoria de hoy (lesión, sanción o decisión del técnico), con cuántas veces fue titular en sus últimos partidos' : 'las bajas probables son titulares habituales que no fueron convocados en su último partido o que vienen de ser expulsados'}.</p>`;
+  if (official) return `<h3 class="group">Bajas (no juegan hoy)</h3>${models.map(x => `<div class="lineup"><h3>${img(x.team.logo || x.team.logos?.[0]?.href)} ${esc(x.team.shortDisplayName || x.team.displayName)}</h3>${x.left ? leftOut(x) : bajas(x)}</div>`).join('')}${source}`;
   const blocks = models.map(x => x.m ? lineupBlock(x.team, x.m.formation, x.m.starters,
     `Calculada por Palco con sus últimos ${x.m.n} partidos (pesan más los recientes). El % es la probabilidad de ser titular.`, bajas(x)) : '').join('');
   const when = d.header?.competitions?.[0]?.status?.type?.state === 'pre'
@@ -445,9 +473,9 @@ function previa(d, home, away, ask) {
   if (pc?.homeTeamOdds?.moneyLine && pc?.awayTeamOdds?.moneyLine) {
     const o = [['Local', pc.homeTeamOdds.moneyLine], ['Empate', pc.drawOdds?.moneyLine], ['Visita', pc.awayTeamOdds.moneyLine]].filter(x => x[1]);
     const dec = o.map(([, ml]) => decimalOdds(ml)), sum = dec.reduce((s, x) => s + 1 / x, 0);
-    odds = `<h3 class="group">Momios <small>${esc(pc.provider?.name ?? '')}</small></h3><div class="odds">${o.map(([label], i) =>
+    odds = `<div class="odds-block"><h3 class="group">Momios <small>${esc(pc.provider?.name ?? '')}</small></h3><div class="odds">${o.map(([label], i) =>
       `<div><span>${label}</span><b>${dec[i].toFixed(2)}</b><small>${Math.round(100 / dec[i] / sum)}%</small></div>`).join('')}</div>
-      ${pc.overUnder ? `<p class="note">Línea de goles: ${esc(pc.overUnder)} · Más ${pc.overOdds ? decimalOdds(pc.overOdds).toFixed(2) : '–'} · Menos ${pc.underOdds ? decimalOdds(pc.underOdds).toFixed(2) : '–'}</p>` : ''}`;
+      ${pc.overUnder ? `<p class="note">Línea de goles: ${esc(pc.overUnder)} · Más ${pc.overOdds ? decimalOdds(pc.overOdds).toFixed(2) : '–'} · Menos ${pc.underOdds ? decimalOdds(pc.underOdds).toFixed(2) : '–'}</p>` : ''}</div>`;
   }
   const NAMES = { goalsLeaders: 'Goleador', assistsLeaders: 'Asistencias' };
   const leaders = (d.leaders ?? []).map(t => {
@@ -484,6 +512,11 @@ async function weatherFor(venue, iso) {
   } catch { return 'Clima: sin dato'; }
 }
 
+const ACCENTS = [['verde', 'Verde'], ['azul', 'Azul'], ['morado', 'Morado'], ['naranja', 'Naranja'], ['turquesa', 'Turquesa']];
+const choice = (k, label, opts) => `<div class="row stack"><span>${label}</span><div class="seg-mini">${opts.map(([v, l]) =>
+  `<button type="button" data-pref="${k}" data-val="${v}" aria-pressed="${prefs[k] === v}">${l}</button>`).join('')}</div></div>`;
+const toggle = (k, label, hint) => `<label class="row"><span>${label}<small class="hint">${hint}</small></span><input type="checkbox" data-pref="${k}" ${prefs[k] ? 'checked' : ''}></label>`;
+
 function viewSettings() {
   const mine = myLeagues.map((id, i) => `<li><span>${esc(leagueName(id))}</span>
     <button data-move="${i}" data-delta="-1" aria-label="Subir ${esc(leagueName(id))}" ${i === 0 ? 'disabled' : ''}>↑</button>
@@ -496,7 +529,7 @@ function viewSettings() {
     <h2>Mis ligas</h2>
     <p class="hint">Salen en este orden en Partidos, Próximos y Tablas.</p>
     ${mine ? `<ol class="leagues mine">${mine}</ol>` : '<p class="note">Todavía no eliges ninguna.</p>'}
-    ${rest ? `<h3>Agregar liga</h3><ul class="leagues">${rest}</ul>` : ''}
+    ${rest ? `<details class="add-leagues"><summary>Agregar liga <small>(${LEAGUES.length - myLeagues.length} disponibles)</small></summary><ul class="leagues">${rest}</ul></details>` : ''}
     <h2>Mis equipos</h2>
     <p class="hint">Toca el escudo de un equipo y luego "Seguir equipo". Sus partidos salen primero y con estrella.</p>
     ${favTeams.length ? `<ul class="leagues">${favTeams.map(t => `<li><span>${img(t.logo, 'crest sm')} <a href="#/equipo/${esc(t.lg)}/${esc(t.id)}">${esc(t.name)}</a></span>
@@ -504,10 +537,20 @@ function viewSettings() {
     <h2>Avisos de goles</h2>
     <p class="hint">Te avisa de inicio, goles y final de tus equipos aunque Palco esté cerrada. En iPhone, Palco debe estar instalada en la pantalla de inicio.</p>
     <div class="row"><span id="push-state">${pushLabel()}</span><button class="btn small" type="button" data-push>${pushOn() ? 'Desactivar' : 'Activar avisos'}</button></div>
-    <h2>Preferencias</h2>
-    <div class="row"><span>Tema</span><div class="seg-mini">${[['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Oscuro']].map(([k, l]) =>
+    <h2>Apariencia</h2>
+    <div class="row stack"><span>Tema</span><div class="seg-mini">${[['auto', 'Automático'], ['light', 'Claro'], ['dark', 'Oscuro']].map(([k, l]) =>
       `<button type="button" data-theme-set="${k}" aria-pressed="${theme === k}">${l}</button>`).join('')}</div></div>
+    <div class="row"><span>Color</span><div class="swatches">${ACCENTS.map(([k, l]) =>
+      `<button type="button" class="sw-${k}" data-pref="acento" data-val="${k}" aria-pressed="${prefs.acento === k}" aria-label="${l}" title="${l}"></button>`).join('')}</div></div>
+    ${choice('letra', 'Tamaño de letra', [['normal', 'Normal'], ['grande', 'Grande'], ['xl', 'Muy grande']])}
+    ${toggle('compacto', 'Listas compactas', 'Más partidos por pantalla.')}
+    <h2>Partidos</h2>
+    ${choice('inicio', 'Al abrir Palco', [['', 'Partidos'], ['proximos', 'Próximos'], ['tablas', 'Tablas'], ['ia', 'Analista']])}
     <label class="row"><span>Formato de 12 horas</span><input type="checkbox" id="h12" ${h12 ? 'checked' : ''}></label>
+    ${toggle('ocultarFinal', 'Ocultar partidos terminados', 'En la lista del día solo quedan los que faltan y los que se juegan.')}
+    ${toggle('sinSpoilers', 'Modo sin spoilers', 'Esconde los marcadores en las listas y los avisos de gol. Dentro del partido sí se ven.')}
+    ${toggle('avisosGol', 'Aviso de gol en pantalla', 'El letrero que sale arriba cuando cae un gol mientras usas Palco.')}
+    ${toggle('momios', 'Mostrar momios', 'Las cuotas en la previa de cada partido.')}
     <p class="about">Palco no tiene anuncios, cuenta ni rastreo. Datos: API pública de ESPN. Análisis: Claude (Anthropic).</p>
   </div>`;
 }
@@ -991,7 +1034,7 @@ function trackScore(e, lg) {
 
 function showGoals() {
   const g = newGoals.splice(0).pop(); // not .at(-1): iOS before 15.4 lacks it
-  if (!g) return;
+  if (!g || !prefs.avisosGol || prefs.sinSpoilers) return;
   const toast = $('#toast');
   toast.innerHTML = `<a href="#/partido/${esc(g.lg)}/${esc(g.e.id)}"><b>¡Gol de ${esc(g.who)}!</b> ${esc(g.e.home.name)} ${esc(g.e.home.score)}–${esc(g.e.away.score)} ${esc(g.e.away.name)}</a>`;
   toast.hidden = false;
@@ -1007,6 +1050,7 @@ document.addEventListener('click', e => {
   if (!t) return;
   if (t.dataset.day) { day = new Date(t.dataset.day.replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3T12:00')); route(); }
   else if (t.id === 'status') { route(true); }
+  else if (t.dataset.pref) { setPref(t.dataset.pref, t.dataset.val); viewSettings(); }
   else if (t.dataset.themeSet) { theme = t.dataset.themeSet; save('tema', theme); applyTheme(); viewSettings(); }
   else if (t.dataset.ics) { downloadIcs(t.dataset.ics); }
   else if (t.dataset.push != null) { togglePush(); }
@@ -1048,6 +1092,7 @@ document.addEventListener('submit', e => {
 
 document.addEventListener('change', e => {
   if (e.target.id === 'h12') { h12 = e.target.checked; save('h12', h12); }
+  else if (e.target.dataset.pref) setPref(e.target.dataset.pref, e.target.checked);
 });
 
 // Coming back to the app after a while: jump to today and refresh.
@@ -1059,5 +1104,6 @@ document.addEventListener('visibilitychange', () => {
 });
 
 window.addEventListener('hashchange', () => route());
+if (!location.hash && prefs.inicio) history.replaceState(null, '', `#/${prefs.inicio}`);
 route();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

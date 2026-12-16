@@ -12,7 +12,7 @@
   --yellow: #f5c12e;
   --red: #d8402f;
   --live: #7a5800;
-  --accent: #17804a;
+  --accent: var(--acc-l, #17804a);
   --on-accent: #ffffff;
   --focus: #0f1a14;
   --display: 'Saira Condensed', 'Arial Narrow', system-ui, sans-serif;
@@ -29,8 +29,8 @@
     --muted: #98a89f;
     --line: #25312b;
     --live: #ffc53d;
-    --accent: #3dd68c;
-    --on-accent: #04230f;
+    --accent: var(--acc-d, #3dd68c);
+    --on-accent: #08120d;
     --focus: #ffc53d;
     color-scheme: dark;
   }
@@ -43,8 +43,8 @@
     --muted: #98a89f;
     --line: #25312b;
     --live: #ffc53d;
-    --accent: #3dd68c;
-    --on-accent: #04230f;
+    --accent: var(--acc-d, #3dd68c);
+    --on-accent: #08120d;
     --focus: #ffc53d;
     color-scheme: dark;
   }
@@ -56,7 +56,7 @@ body {
   margin: 0;
   background: var(--chalk);
   color: var(--ink);
-  font: 400 16px/1.45 var(--body);
+  font: 400 1rem/1.45 var(--body); /* rem: the text-size setting scales everything */
   padding-bottom: calc(64px + env(safe-area-inset-bottom));
 }
 body > * { max-width: 640px; margin-inline: auto; }
@@ -436,7 +436,7 @@ a.side { color: #fff; text-decoration: none; }
 .leagues button:disabled { opacity: .35; cursor: default; }
 .leagues button[data-add] { border-color: var(--accent); color: var(--accent); padding: 0 12px; }
 .row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); gap: 12px; }
-.row input { width: 22px; height: 22px; accent-color: var(--turf); }
+.row input { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
 .about { color: var(--muted); font-size: 0.85rem; margin-top: 24px; }
 
 /* ---------- bottom tabs ---------- */
@@ -597,3 +597,33 @@ main.enter > * { animation: rise .3s ease-out both; }
 .trow.sq { grid-template-columns: 36px 1fr auto; }
 .sq-st { text-align: right; color: var(--muted); font-size: 0.78rem; line-height: 1.3; }
 .hurt { font-style: normal; color: #fff; background: var(--red); border-radius: 3px; padding: 0 4px; font-size: 0.75rem; font-weight: 700; }
+
+/* ---------- user settings (Ajustes) ---------- */
+/* accent: each colour has a light-theme and a dark-theme shade; the theme blocks pick one */
+:root[data-accent="azul"] { --acc-l: #1d63c9; --acc-d: #5ea3ff; }
+:root[data-accent="morado"] { --acc-l: #6d46c4; --acc-d: #a98bfa; }
+:root[data-accent="naranja"] { --acc-l: #b9530d; --acc-d: #fb9a4b; }
+:root[data-accent="turquesa"] { --acc-l: #0b7a83; --acc-d: #34d3c0; }
+:root[data-text="grande"] { font-size: 112.5%; }
+:root[data-text="xl"] { font-size: 125%; }
+[data-compact="true"] .match { padding-block: 7px; }
+[data-compact="true"] .teams, [data-compact="true"] .score { gap: 2px; }
+[data-compact="true"] .crest { width: 20px; height: 20px; }
+[data-compact="true"] .score b { font-size: 1.1rem; line-height: 20px; }
+[data-compact="true"] .league h2 { padding-block: 7px; }
+/* no spoilers: scores and the winner's bold disappear from lists; the match page still shows them */
+[data-nospoil="true"] .match .score, [data-nospoil="true"] .live-card > span b { visibility: hidden; }
+[data-nospoil="true"] .match.post .team { color: inherit; font-weight: inherit; }
+[data-nomomios="true"] .odds-block { display: none; }
+.swatches { display: flex; gap: 8px; }
+.swatches button { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--line); cursor: pointer; padding: 0; }
+.swatches button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink); }
+.sw-verde { background: #2fae6b; } .sw-azul { background: #3a7fe0; } .sw-morado { background: #8a63e0; } .sw-naranja { background: #e8772a; } .sw-turquesa { background: #1fa6a6; }
+.row > span small.hint { display: block; font-size: 0.8rem; }
+.row.stack { flex-direction: column; align-items: stretch; gap: 8px; }
+.row.stack .seg-mini button { flex: 1; padding: 8px 4px; }
+.add-leagues { margin-top: 14px; }
+.add-leagues summary { cursor: pointer; padding: 10px 0; font: 600 1.05rem var(--display); color: var(--accent); }
+.add-leagues summary small { color: var(--muted); font: 400 0.85rem var(--body); }
+.out-squad { margin-top: 6px; }
+.out-squad summary { cursor: pointer; padding: 8px 0; color: var(--muted); font-size: 0.9rem; }
