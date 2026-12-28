@@ -9,7 +9,7 @@ jobs:
   build:
     permissions:
       contents: write # to publish the release
-    runs-on: macos-15-intel # the arm64 pool left the job unassigned for 15 min ("capacity constraints")
+    runs-on: macos-26 # macos-15 and macos-15-intel left the job without a Mac for 15 min; if this one does too, try macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
