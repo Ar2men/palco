@@ -28,8 +28,17 @@ function palcoError(msg) {
 }
 addEventListener('error', function (e) { if (e.message) palcoError(e.message + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : '')); });
 addEventListener('unhandledrejection', function (e) { if (e.reason && e.reason.message === 'stale') return; palcoError(e.reason && (e.reason.stack || e.reason)); });
+// app.js or lib.js didn't arrive (weak signal): without them the screen stays empty, so say it and reload once they can be downloaded.
+function palcoRetry() {
+  document.getElementById('main').innerHTML = '<div class="empty"><p>No se pudo cargar Palco. Reintentando…</p></div>';
+  setInterval(function () {
+    Promise.all(['app.js', 'lib.js'].map(function (f) { return fetch(f, { cache: 'no-cache' }); }))
+      .then(function (rs) { if (rs.every(function (r) { return r.ok; })) location.reload(); }).catch(function () {});
+  }, 4000);
+}
 </script>
-<script type="module" src="app.js"></script>
+<link rel="modulepreload" href="lib.js">
+<script type="module" src="app.js" onerror="document.readyState === 'loading' ? addEventListener('DOMContentLoaded', palcoRetry) : palcoRetry()"></script>
 </head>
 <body>
 <header class="top">

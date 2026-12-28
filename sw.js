@@ -1,25 +1,47 @@
 // Network first for everything, cache as fallback: always fresh scores, and the last ones still show offline.
 // shortcut: the data cache grows by one small JSON per day/match you open; clear site data if it ever matters.
-const CACHE = 'palco-v22';
+const CACHE = 'palco-v23';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'lib.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon.svg'];
 
-self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
+// reload = straight from the server, so the first copy never mixes files of two versions
+self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 
 self.addEventListener('fetch', e => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || !(url.origin === location.origin || url.hostname === 'site.api.espn.com')) return;
+  const url = new URL(e.request.url), own = url.origin === location.origin;
+  if (e.request.method !== 'GET' || !(own || url.hostname === 'site.api.espn.com')) return;
+  e.respondWith(answer(e.request, own));
+});
+
+let slow = false; // this opening of the app fell back to the copy: its other files come from the copy too
+async function answer(req, own) {
+  const copy = async () => {
+    const old = await caches.match(req, { ignoreSearch: own });
+    // mark ESPN copies so the app says "sin conexión" instead of "recién actualizado"
+    return old && !own ? new Response(old.body, { status: old.status, headers: { 'content-type': 'application/json', 'x-palco-cache': '1' } }) : old;
+  };
   // no-cache = revalidate with the server, so a new push to GitHub shows up on the next open.
   // (by URL: a navigate-mode Request can't be re-wrapped with options)
-  const go = url.origin === location.origin ? fetch(e.request.url, { cache: 'no-cache' }) : fetch(e.request);
-  e.respondWith(go.then(res => {
-    if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
+  const net = (own ? fetch(req.url, { cache: 'no-cache' }) : fetch(req)).then(res => {
+    if (res.ok) { const c2 = res.clone(); caches.open(CACHE).then(c => c.put(req, c2)); }
     return res;
-  }).catch(() => caches.match(e.request, { ignoreSearch: url.origin === location.origin }).then(old =>
-    // mark ESPN copies so the app says "sin conexión" instead of "recién actualizado"
-    old && url.origin !== location.origin ? new Response(old.body, { status: old.status, headers: { 'content-type': 'application/json', 'x-palco-cache': '1' } }) : old)));
-});
+  });
+  net.catch(() => {}); // it may fail after the copy was already served
+  if (req.mode === 'navigate') slow = false;
+  if (own && slow) return (await copy()) ?? net;
+  // A weak signal doesn't fail, it hangs: past this wait, the copy (if there is one) beats a frozen screen.
+  let t;
+  const late = new Promise(r => { t = setTimeout(r, own ? 2500 : 6000); }).then(copy).then(old => { if (old && own) slow = true; return old ?? net; });
+  try {
+    const res = await Promise.race([net, late]);
+    return res.ok ? res : (await copy()) ?? res;
+  } catch (err) {
+    const old = await copy();
+    if (!old) throw err;
+    return old;
+  } finally { clearTimeout(t); }
+}
 
 // Goal alerts: the push carries no text; ask Palco's server what happened and show it.
 const PUSH_SERVER = 'https://palco-ia.ar2men.workers.dev';

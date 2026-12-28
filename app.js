@@ -47,16 +47,21 @@ const scoreboard = async (id, dates) =>
 
 // no-store: ESPN sends max-age=152, so without it the phone re-reads scores up to 2.5 min old.
 // The timeout matters on iPhone: a request lost while switching Wi-Fi/4G never settles, and the screen froze on "cargando".
-async function json(url, ms = 15000) {
+// One retry: with 30 requests per screen, a single dropped one used to leave a whole league out.
+async function json(url, retry = true) {
   const ctl = typeof AbortController === 'function' ? new AbortController() : null;
-  const t = setTimeout(() => ctl?.abort(), ms);
+  const t = setTimeout(() => ctl?.abort(), 15000);
   try {
     const r = await fetch(url, { cache: 'no-store', signal: ctl?.signal });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { final: r.status < 500 });
     if (r.headers.get('x-palco-cache')) offline = true; // sw.js answered from its copy: no network
     return await r.json();
-  } catch (err) { throw err.name === 'AbortError' ? new Error('ESPN tardó demasiado en responder') : err; }
-  finally { clearTimeout(t); }
+  } catch (err) {
+    if (err.name === 'AbortError') throw new Error('ESPN tardó demasiado en responder');
+    if (!retry || err.final) throw err;
+  } finally { clearTimeout(t); }
+  await new Promise(r => setTimeout(r, 800));
+  return json(url, false);
 }
 // Every route() bumps seq; a slower, older screen must not paint over the one opened after it.
 let seq = 0, offline = false;
@@ -102,6 +107,7 @@ async function viewDay() {
   const check = guard();
   const res = await Promise.allSettled(myLeagues.map(id => scoreboard(id, datesAround(day))));
   check();
+  if (res.every(r => r.status === 'rejected')) throw res[0].reason; // route() keeps what was on screen and tries again
   let html = '';
   const empty = [], live = [], playing = [], favs = [];
   let hiddenDone = 0;
@@ -145,6 +151,8 @@ async function viewUpcoming() {
     if (s.state !== 'post' && new Date(s.date) >= addDays(today, -1)) all.push({ ...s, lg: myLeagues[i], order: i });
   }));
   liveNow = all.some(e => e.state === 'in');
+  const failed = res.find(r => r.status === 'rejected');
+  if (!all.length && failed) throw failed.reason; // "no hay partidos" would be a guess
   if (!all.length) {
     main.innerHTML = `<div class="empty"><p>No hay partidos de tus ligas en los próximos 7 días.</p></div>`;
     return;
@@ -998,7 +1006,8 @@ async function route(quiet = false) {
     ok = false;
     console.error(err);
     const msg = navigator.onLine ? 'ESPN no mandó los datos de esta pantalla. Intenta en un momento.' : 'Sin conexión a internet. Revisa tu conexión.';
-    if (!quiet) main.innerHTML = `<div class="empty"><p>${msg}</p><button class="btn" data-retry>Reintentar</button></div>`;
+    // a quiet refresh keeps the last data, unless the screen never got past "cargando"
+    if (!quiet || main.querySelector(':scope > .loading')) main.innerHTML = `<div class="empty"><p>${msg}</p><button class="btn" data-retry>Reintentar</button></div>`;
   }
   if (my !== seq) return;
   if (!quiet) { window.scrollTo(0, 0); main.focus({ preventScroll: true }); }
@@ -1006,7 +1015,7 @@ async function route(quiet = false) {
   if (ok && every && !offline) updatedAt = Date.now();
   showGoals();
   renderStatus(every);
-  if (every) timer = setTimeout(() => { if (!document.hidden) route(true); }, (liveNow ? LIVE_REFRESH : every) * 1000);
+  if (every) timer = setTimeout(() => { if (!document.hidden) route(true); }, (!ok ? 10 : liveNow ? LIVE_REFRESH : every) * 1000);
 }
 
 // Header pill: live pulse or "actualizado hace X"; tapping it refreshes now.
@@ -1104,6 +1113,8 @@ document.addEventListener('visibilitychange', () => {
 });
 
 window.addEventListener('hashchange', () => route());
+window.addEventListener('online', () => { if (location.hash !== '#/ia') route(true); });
 if (!location.hash && prefs.inicio) history.replaceState(null, '', `#/${prefs.inicio}`);
 route();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+// Without it Palco still works, only without the offline copy: not worth an error on screen.
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(err => console.warn(err));

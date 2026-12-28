@@ -68,7 +68,7 @@ La clave gratis se crea en **aistudio.google.com → Get API key**. Pégala cuan
 ```powershell
 python -m http.server 8765
 ```
-Abre http://localhost:8765. Para la prueba de la lógica: `node lib.test.mjs`.
+Abre http://localhost:8765. Pruebas: `node lib.test.mjs` (lógica) y `node sw.test.mjs` (sin red o con señal colgada).
 
 ## Archivos
 
