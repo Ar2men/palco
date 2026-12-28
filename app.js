@@ -1021,12 +1021,12 @@ async function route(quiet = false) {
 // Header pill: live pulse or "actualizado hace X"; tapping it refreshes now.
 function renderStatus(every = REFRESH[location.hash.replace(/^#\/?/, '').split('/')[0]]) {
   const el = $('#status');
-  if (!every || !updatedAt) { el.hidden = true; return; }
+  if (!every || !(updatedAt || offline)) { el.hidden = true; return; }
   const secs = Math.round((Date.now() - updatedAt) / 1000);
   el.hidden = false;
   el.classList.toggle('live', liveNow && !offline);
   el.classList.toggle('off', offline);
-  el.querySelector('span').textContent = (offline ? 'Sin conexión, datos de ' : liveNow ? 'En vivo, ' : '') + (secs < 5 ? 'recién actualizado' : `hace ${secs < 60 ? secs + ' s' : Math.round(secs / 60) + ' min'}`);
+  el.querySelector('span').textContent = !updatedAt ? 'Sin conexión, datos guardados' : (offline ? 'Sin conexión, datos de ' : liveNow ? 'En vivo, ' : '') + (secs < 5 ? 'recién actualizado' : `hace ${secs < 60 ? secs + ' s' : Math.round(secs / 60) + ' min'}`);
 }
 setInterval(() => !document.hidden && renderStatus(), 5000);
 
