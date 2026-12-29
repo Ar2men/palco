@@ -9,7 +9,12 @@ jobs:
   build:
     permissions:
       contents: write # to publish the release
-    runs-on: macos-26 # macos-15 and macos-15-intel left the job without a Mac for 15 min; if this one does too, try macos-26-intel
+    # Every kind of Mac has left the job waiting 15 min and failing at some point: ask for all, whichever arrives publishes.
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-26-intel, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.mac }}
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
