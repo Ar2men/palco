@@ -23,20 +23,18 @@ func deepLink(_ url: URL) -> URL {
 }
 
 final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate {
-    let view: WKWebView = {
+    // lazy = made when first shown. PalcoApp's properties exist before the app finishes launching, and a web view
+    // made that early crashes on the first touch (UIGestureRecognizer _delayTouchesForEvent, built with Xcode 26).
+    private(set) lazy var view: WKWebView = {
         let v = WKWebView()
         v.allowsBackForwardNavigationGestures = true
         v.isOpaque = false
         v.backgroundColor = UIColor(red: 0.06, green: 0.11, blue: 0.08, alpha: 1)
+        v.navigationDelegate = self
+        v.uiDelegate = self
+        v.load(URLRequest(url: home))
         return v
     }()
-
-    override init() {
-        super.init()
-        view.navigationDelegate = self
-        view.uiDelegate = self
-        view.load(URLRequest(url: home))
-    }
 
     // Same page with another #route navigates in place; a cold start loads the page with the route.
     func open(_ url: URL) { view.load(URLRequest(url: url)) }
